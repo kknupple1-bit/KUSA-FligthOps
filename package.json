@@ -1,6 +1,6 @@
 {
   "name": "kusa-flightops",
-  "version": "5.26.37",
+  "version": "5.26.38",
   "private": true,
   "main": "server.js",
   "engines": {
@@ -25,7 +25,7 @@
     "release:test-storage": "node --test tests/database-storage.test.cjs",
     "release:test-update": "node --test tests/app-update.test.cjs",
     "release:test-weather": "node --test tests/live-weather.test.cjs",
-    "release:test-revisions": "node --test tests/flightops-revisions.test.cjs",
+    "release:test-revisions": "node --test tests/flightops-revisions.test.cjs tests/notam-gate-refresh.test.cjs",
     "release:service-config": "node scripts/check-nms-release.cjs",
     "release:services": "node scripts/check-nms-release.cjs --live",
     "release:test-nms": "node --test tests/nms-release-gate.test.cjs",

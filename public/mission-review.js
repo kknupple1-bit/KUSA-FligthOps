@@ -11,10 +11,30 @@ function syncMissionNotamGate(id,which){
  const el=document.getElementById(id);if(!el)return;
  const report=which==='dep'?departureNotams:currentNotams;
  const checked=report.status==='CHECKED',closed=checked&&report.runway_state==='CLOSED';
- const reviewed=checked&&missionNotamReviewed(which),unresolved=checked&&report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft);
- el.textContent=closed?'CHECKED • CLOSED':unresolved?'RESTRICTION UNRESOLVED':reviewed?'REVIEWED':checked?'PILOT REVIEW REQUIRED':report.status==='UNAVAILABLE'?'NOT AVAILABLE':report.status==='CHECKING'?'CHECKING…':'NOT CHECKED';
+ const automatic=checked&&missionNotamAutomatic(which),reviewed=checked&&(automatic||missionNotamReviewed(which)),unresolved=checked&&report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft);
+ el.textContent=closed?'CHECKED • CLOSED':unresolved?'RESTRICTION UNRESOLVED':automatic?'CHECKED • NO RUNWAY IMPACT':reviewed?'REVIEWED':checked?'PILOT REVIEW REQUIRED':report.status==='UNAVAILABLE'?'NOT AVAILABLE':report.status==='CHECKING'?'CHECKING…':'NOT CHECKED';
  el.className=closed?'bad':reviewed&&!unresolved?'ok':'warn';
+ document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{button.hidden=automatic;});
+ document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{note.textContent=automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';});
 }
+// Conservative automatic screening is separate from an individual pilot signoff.
+// Unknown notices, obstacles, selected-runway issues and all restrictions remain exceptions.
+function missionNotamAutomatic(which){
+ const report=which==='dep'?departureNotams:currentNotams,runway=selectedRunwayObj(which);
+ if(report.status!=='CHECKED'||report.runway_state!=='OPEN'||!runway?.runway_id||!Array.isArray(report.items))return false;
+ return report.items.every(item=>{
+  const raw=String(item?.raw||item?.text||item?.message||'').toUpperCase().replace(/\s+/g,' ').trim();
+  if(!raw)return false;
+  const text=raw.includes(' E) ')?raw.split(' E) ').slice(1).join(' E) '):raw;
+  if(/\b(?:AD|AERODROME|AIRPORT)\s+(?:CLSD|CLOSED|RESTRICTED)\b/.test(text))return false;
+  if(/\b(?:OBST|OBSTACLE|CRANE|TOWER|WIP|CONSTRUCTION|WORK|WILDLIFE|HAZARD|UNSAFE|INCursion|CONTAMINATED)\b/i.test(text))return false;
+  const subject=text.match(/\b(TWY|TAXIWAY|APRON|RAMP|RWY|RUNWAY|AD|AERODROME|AIRPORT|NAV|IAP|SID|STAR|SVC|COM)\b/)?.[1];
+  if(['TWY','TAXIWAY','APRON','RAMP'].includes(subject))return /\b(?:CLSD|CLOSED)\b/.test(text);
+  const runwayRefs=Array.from(text.matchAll(/\b(?:RWY|RUNWAY)\s+([0-9]{1,2}[LCR]?(?:\/[0-9]{1,2}[LCR]?)?)(?=\b|\s)/g));
+  return ['RWY','RUNWAY'].includes(subject)&&runwayRefs.length===1&&!/\b(?:AND|ALL|BOTH)\b|,/.test(text)&&typeof selectedRunwayMention==='function'&&!selectedRunwayMention(text,runway.runway_id);
+ });
+}
+function missionNotamAssessmentSatisfied(which){return missionNotamAutomatic(which)||missionNotamReviewed(which);}
 // Acknowledgments are never taken from another pilot's mission payload.
 const individualMissionReviews=new Map();
 function missionNotamContext(which){
@@ -114,8 +134,8 @@ function installMissionGateReviews(){
    }else{
     const panel=document.getElementById(aircraft==='f50'?(kind==='dep'?'missionDepartureRunwayReview':'missionDestinationRunwayReview'):(kind==='dep'?'f9MissionDepartureRunwayReview':'f9MissionDestinationRunwayReview'));
     if(panel){body.append(panel);const refresh=panel.querySelector('button');if(refresh){refresh.removeAttribute('onclick');refresh.textContent='Refresh / Evaluate NOTAMs';refresh.addEventListener('click',()=>evaluateMissionNotams(aircraft,kind));}}
-    const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.textContent='Record my NOTAM review';acknowledge.addEventListener('click',()=>acknowledgeMissionNotams(kind));body.append(acknowledge);
-    const personal=document.createElement('p');personal.className='small';personal.textContent='Your review is recorded with your name, time, mission revision, selected runway and current notices. New notices or a runway change require a new review. Closures, unresolved restrictions and performance limits remain in effect.';body.append(personal);
+    const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.textContent='Record my NOTAM review';acknowledge.dataset.notamReview=kind;acknowledge.addEventListener('click',()=>acknowledgeMissionNotams(kind));body.append(acknowledge);
+    const personal=document.createElement('p');personal.className='small';personal.dataset.notamReviewNote=kind;personal.textContent='Pilot disposition is required only for a possible operational impact or an unclassified notice. Closures, unresolved restrictions and performance limits remain in effect.';body.append(personal);
     const note=document.createElement('p');note.className='small';note.textContent='This check applies to the selected airport and runway. CHECKED means data was retrieved; review all notices and runway restrictions below. Opening this panel does not complete the check.';body.prepend(note);
    }
   });

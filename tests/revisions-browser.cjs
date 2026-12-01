@@ -24,7 +24,10 @@ const root=path.resolve(__dirname,'..');
   await context.route('**/*',route=>{
    const u=new URL(route.request().url());if(u.origin!==base)return route.abort();
    const json=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
-   if(u.pathname==='/api/mission')return json({ok:true,departure:airport('KBPT'),destination:airport('KDTO'),alternate:null});
+   if(u.pathname==='/api/mission'){
+    const point=code=>{const p=airport(code);if(code==='T82'){p.airport.elevation_ft=1695;p.pressure_altitude_ft=1695;p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:5002,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}return p;};
+    return json({ok:true,departure:point(u.searchParams.get('dep')),destination:point(u.searchParams.get('dest')),alternate:null});
+   }
    if(u.pathname==='/api/notams')return json({ok:true,source:'SYNTHETIC TEST',items:notices,checked_at:noticeTime});
    if(u.pathname.startsWith('/api/notams/'))return json({ok:true,connected:true,configured:true,authenticated:true,status:'ONLINE',source:'SYNTHETIC TEST'});
    return route.continue();
@@ -76,6 +79,26 @@ const root=path.resolve(__dirname,'..');
   assert.deepEqual(await page.evaluate(()=>['f9wb_pilot','f9wb_copilot','f9wbTaxi'].map(id=>Number($(id).value))),[215,201,0]);
   assert.equal(await page.evaluate(()=>window.f900bWBLatest.ldgFuel),6000);
   assert.deepEqual(errors,[],'no uncaught runtime errors in either aircraft');
+  // Exercise both route directions with representative loading and synthetic weather/notices.
+  notices=[];
+  for(const trip of [{dep:'KBPT',dest:'T82',fuel:9200,burn:2560,pax:0,bag:150},{dep:'T82',dest:'KBPT',fuel:7000,burn:2500,pax:7,bag:450}]){
+   await page.evaluate(trip=>{$('homeAircraft').value='N33AP';$('homeDep').value=trip.dep;$('homeDest').value=trip.dest;$('homeFOB').value=trip.fuel;$('homeMissionFuel').value=trip.burn;$('homeTripDate').value=localISODate(new Date());startNewTrip();},trip);
+   await page.waitForFunction(trip=>missionData?.departure?.icao===trip.dep&&missionData?.destination?.icao===trip.dest&&departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED',trip);
+   await page.evaluate(trip=>{$('paxRequested').value=trip.pax;setPassengerCount();setBaggageFromTotal(trip.bag);recalculate();},trip);
+   await page.waitForLoadState('networkidle');await page.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED');
+   const results=await page.evaluate(()=>({dep:$('dep').value,dest:$('dest').value,bfl:valueOrNull('perfBFL'),lfl:valueOrNull('landFieldLen'),to:$('toStatus').textContent,fuel:latestCalc.landingFuel,autoDep:missionNotamAutomatic('dep'),autoDest:missionNotamAutomatic('dest'),depReport:departureNotams,destReport:currentNotams,signedDep:missionNotamReviewed('dep'),signedDest:missionNotamReviewed('dest'),fob:$('fobVerified').checked}));
+   assert.equal(results.dep,trip.dep);assert.equal(results.dest,trip.dest);assert(results.bfl>0&&results.lfl>0,JSON.stringify(results));assert(!/OUT OF RANGE|WEATHER REQUIRED/.test(results.to));assert.equal(results.fuel,trip.fuel-200-trip.burn);
+   assert(results.autoDep&&results.autoDest,JSON.stringify(results));assert(!results.signedDep&&!results.signedDest&&!results.fob,'automatic assessment must never fabricate pilot or fuel verification');
+  }
+  for(const liveClosed of [false,true]){
+   notices=liveClosed?[{text:'!T82 11/001 T82 RWY 14/32 CLSD'}]:[];
+   await page.evaluate(async liveClosed=>{const record={...draftRecord(),id:newMissionId(),state:{...captureCurrentPlanState(),departure_notam_state:{status:'CHECKED',runway_state:liveClosed?'OPEN':'CLOSED',items:[]}}};await restoreArchivedFlightPlan(record,0,{fromDraft:true});},liveClosed);
+   await page.waitForFunction(()=>departureNotams.status==='CHECKED');await delay(450);
+   assert.equal(await page.evaluate(()=>departureNotams.runway_state),liveClosed?'CLOSED':'OPEN','a delayed saved summary must never replace the fresh notice assessment');
+  }
+  notices=[];
+  await page.evaluate(async()=>{$('manualUsableLda').value=5002;$('manualRunwayStatusOverride').value='OPEN';$('manualNotamNote').value='Previous destination';$('dest').value='T82';await loadMission();});
+  assert.deepEqual(await page.evaluate(()=>['manualUsableLda','manualRunwayStatusOverride','manualNotamNote'].map(id=>$(id).value)),['','',''],'changing destination clears the previous destination override');
   // Finish the synthetic background NOTAM requests before unloading this
   // document; Linux WebKit reports cancelled routed requests as access errors.
   await page.waitForLoadState('networkidle');

@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),test=require('node:test'),assert=require('node:assert/strict');
-const math=require('../public/weather-math'),{fn}=require('./helpers/f50-gate-harness.cjs');
+const math=require('../public/weather-math'),{fn,device}=require('./helpers/f50-gate-harness.cjs');
 const server=fs.readFileSync(require('node:path').join(__dirname,'../server.js'),'utf8');
 function serverFn(name){let start=server.indexOf('function '+name+'(');if(server.slice(start-6,start)==='async ')start-=6;const next=server.slice(start+15).search(/\n(?:async )?function /);assert(start>=0&&next>=0,name);return server.slice(start,start+15+next);}
 for(const value of [null,undefined,'','  ',false,true,{},[],NaN,Infinity,'not known'])test('unknown weather value remains missing: '+String(value),()=>{assert.equal(math.number(value),null);assert.equal(math.pressureAlt(value,30.1),null);});
@@ -23,6 +23,18 @@ test('an empty FAA elevation is not sea level',async()=>{const d=serverHarness({
 test('a valid FAA zero elevation is accepted',async()=>{const d=serverHarness({elevation:0});const p=await d.run('airportBundle("KDTO")');assert.equal(p.airport.elevation_ft,0);assert(Number.isFinite(p.pressure_altitude_ft));});
 test('a different ICAO airport cannot supply this elevation',async()=>{const d=serverHarness({icao:'OTHER'});const p=await d.run('airportBundle("KDTO")');assert.equal(p.pressure_altitude_ft,null);});
 test('missing METAR leaves pressure altitude unavailable despite known elevation',async()=>{const d=serverHarness({metarMissing:true});const p=await d.run('airportBundle("KDTO")');assert.equal(p.airport.elevation_ft,642.8);assert.equal(p.pressure_altitude_ft,null);});
+test('T82 uses KT82 weather while preserving its FAA runway and NOTAM identity in both trip directions',async()=>{
+ const d=serverHarness(),calls=[];
+ d.context.runwayDb.T82={airport:{ident:'T82',elevation_ft:1695},runways:[{runway_id:'14/32',length_ft:5002,heading:140}]};
+ d.context.runwayDb.KBPT={airport:{ident:'KBPT',elevation_ft:15},runways:[{runway_id:'12/30',length_ft:6750,heading:120}]};
+ d.context.awc=async(name,opt)=>{calls.push([name,opt.ids]);return name==='metar'&&['KT82','KBPT'].includes(opt.ids)?[{station:opt.ids,altimeter_hpa:1019.3,temp_c:20}]:null;};
+ for(const route of [['KBPT','T82'],['T82','KBPT']]){
+  const dep=await d.run('airportBundle('+JSON.stringify(route[0])+')'),dest=await d.run('airportBundle('+JSON.stringify(route[1])+')');
+  assert.equal(dep.icao,route[0]);assert.equal(dest.icao,route[1]);
+  for(const point of [dep,dest]){assert(point.metar);assert(Number.isFinite(point.pressure_altitude_ft));assert(point.runways.length);if(point.icao==='T82'){assert.equal(point.weather_station_id,'KT82');assert.equal(point.airport.ident,'T82');assert.equal(point.runways[0].length_ft,5002);}}
+ }
+ assert(!calls.some(([,id])=>id==='T82'));assert(calls.some(([name,id])=>name==='taf'&&id==='KT82'));
+});
 function frontend(raw){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{value:'',textContent:''});return elements.get(id)};
  $('toConfig').value='S20';$('toRunwayCondition').value='DRY';$('toAntiIce').value='OFF';$('perfV1').value='OLD';$('perfBFL').value='OLD';
@@ -35,4 +47,5 @@ function frontend(raw){
 }
 test('missing mission altitude blocks F50 V1/BFL and clears previous values',()=>{const d=frontend(null);assert.equal(d.run('perfTakeoffPA()'),null);assert.equal(d.run('perfLandingPA()'),null);const result=d.run('autoTO()');assert.match(result.msg,/pressure altitude unavailable/);assert.equal(result.v1,null);assert.equal(d.$('perfV1').value,'');assert.equal(d.$('perfBFL').value,'');assert.equal(d.calls(),0);});
 test('actual sea-level mission still evaluates with explicit zero altitude',()=>{const d=frontend(0);assert.equal(d.run('autoTO().v1'),96);assert.equal(d.calls(),1);});
+test('missing weather is labeled WEATHER REQUIRED rather than a chart-range failure',()=>{const d=device({weather:false});d.ctx.autoTO=()=>({cfg:'S20',v1:null,bfl:null,vr:111,vfr:126,pa:null,temp:null,msg:'Departure pressure altitude unavailable'});d.run('syncTakeoffSection()');assert.match(d.$('toStatus').textContent,/WEATHER REQUIRED/);assert(!d.$('toStatus').textContent.includes('OUT OF RANGE'));});
 test('F900 input reader rejects blank pressure altitude but accepts explicit zero',()=>{const d=frontend(null);assert.equal(d.run('f9Num("f9ToPA")'),null);d.$('f9ToPA').value='0';assert.equal(d.run('f9Num("f9ToPA")'),0);});
