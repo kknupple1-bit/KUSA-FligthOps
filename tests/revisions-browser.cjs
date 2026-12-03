@@ -42,11 +42,38 @@ const root=path.resolve(__dirname,'..');
   await page.goto(base);await page.waitForFunction(()=>typeof startNewTrip==='function'&&typeof missionNotamReviewed==='function');
   await page.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
   assert.deepEqual(errors,[],'complete application startup');
+  async function dateEntryChecks(id){
+   const original=await page.evaluate(()=>({date:currentTripDate(),number:currentTripNumber()}));
+   const proposed=new Date(original.date+'T12:00:00Z');proposed.setUTCDate(proposed.getUTCDate()+1);const next=proposed.toISOString().slice(0,10);
+   await page.locator('#'+id).fill('');await page.locator('#'+id).press('Tab');
+   assert.equal(dialogs.length,0,'partial date never opens an alert');
+   assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'editing does not change applied trip date');
+   assert.match(await page.evaluate(async()=>{try{await syncMissionBeforeReview();return '';}catch(e){return e.message;}}),/Apply or cancel your trip date edit/);
+   await page.locator('#'+id+'Apply').click();
+   assert.match(await page.locator('#'+id+'Note').innerText(),/complete, valid trip date/);
+   assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'invalid apply preserves the saved date');
+   await page.locator('#'+id).fill(next);await page.locator('#'+id).press('Tab');
+   assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'valid editing waits for Apply Date');
+   if(id==='activeTripDate'){
+    await page.waitForLoadState('networkidle');await page.reload();
+    await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.id);
+    assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'reload retains the applied date');
+    assert.equal(await page.locator('#'+id).inputValue(),original.date,'reload discards unapplied date input instead of mislabeling the trip');
+    await page.locator('#'+id).fill(next);
+   }
+   await page.locator('#'+id+'Cancel').click();assert.equal(await page.locator('#'+id).inputValue(),original.date);assert.equal(await page.evaluate(()=>currentTripNumber()),original.number,'Cancel never renumbers');
+   await page.locator('#'+id).fill(next);await page.locator('#'+id+'Apply').click();
+   assert.equal(await page.evaluate(()=>currentTripDate()),next);const applied=await page.evaluate(()=>currentTripNumber());assert.notEqual(applied,original.number);
+   await page.locator('#'+id+'Apply').click();assert.equal(await page.evaluate(()=>currentTripNumber()),applied,'repeated Apply does not allocate another trip number');
+   await page.locator('#'+id).fill(original.date);await page.locator('#'+id+'Apply').click();
+   assert.equal(await page.evaluate(()=>pendingTripDateChange()),false);assert.equal(dialogs.length,0);
+  }
   // A previous mission's overrides must never seed a new mission.
   await page.evaluate(()=>{$('captWt').value=230;$('foWt').value=220;$('taxiFuel').value=500;resetMissionForNewTrip();});
   assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);
   await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeDep').value='KBPT';$('homeDest').value='KDTO';$('homeFOB').value=9000;$('homeMissionFuel').value=3000;startNewTrip();});
   await page.waitForFunction(()=>departureNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));
+  await dateEntryChecks('activeTripDate');
   await page.evaluate(async()=>{saveCurrentDraft();await flushMissionSyncQueue();});
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false);
   await page.evaluate(()=>acknowledgeMissionNotams('dep'));
@@ -120,6 +147,8 @@ const root=path.resolve(__dirname,'..');
   });
   assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);
   await page.evaluate(async()=>{await startF900BTrip('KBPT','KDTO','');});
+  await dateEntryChecks('f9mTripDate');
+  console.log('PASS date entry on both aircraft: partial/invalid edits stay inline, saved date remains until Apply, Cancel preserves identity, one renumber per applied date, unfinished edit blocks pilot review.');
   assert.deepEqual(await page.evaluate(()=>['f9mCaptainWt','f9mFOWt','f9wb_pilot','f9wb_copilot','f9mTaxiFuel','f9wbTaxi'].map(id=>Number($(id).value))),[170,170,170,170,200,200]);
   await page.evaluate(()=>{applyF900BPlanState({dep:'KBPT',dest:'KDTO',f900b:{fob_lb:9000,mission_fuel_lb:3000,captain_weight_lb:215,first_officer_weight_lb:201,taxi_fuel_lb:0}});});
   assert.deepEqual(await page.evaluate(()=>['f9wb_pilot','f9wb_copilot','f9wbTaxi'].map(id=>Number($(id).value))),[215,201,0]);

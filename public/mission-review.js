@@ -92,6 +92,7 @@ async function recordIndividualSignoff(kind,outcome,context){
  return body.mission;
 }
 async function syncMissionBeforeReview(){
+ if(typeof pendingTripDateChange==='function'&&pendingTripDateChange())throw new Error('Apply or cancel your trip date edit before recording review.');
  const missionId=window.currentMissionMeta?.id;if(!missionId)throw new Error('Open a saved mission before recording review.');
  saveCurrentDraft();
  for(let pass=0;pass<3;pass++){
