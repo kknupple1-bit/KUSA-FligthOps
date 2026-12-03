@@ -17,13 +17,17 @@ const root=path.resolve(__dirname,'..');
   browser=await webkit.launch({headless:true});
   const context=await browser.newContext({viewport:{width:834,height:1194},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   await context.addCookies([{name:cookie[0],value:cookie[1],url:base}]);
-  let notices=[],noticeTime='2026-11-15T12:00:00Z',missingKaizTemperature=false;
+  let notices=[],noticeTime='2026-11-15T12:00:00Z',missingKaizTemperature=false,holdUpload=false,releaseUpload,uploadStarted,signoffPosts=0,holdSignoff=false,releaseSignoff,signoffStarted;
+  let heldUpload=new Promise(resolve=>{releaseUpload=resolve;});
+  const heldSignoff=new Promise(resolve=>{releaseSignoff=resolve;});
   const airport=icao=>({icao,airport:{ident:icao,name:'Synthetic test airport',elevation_ft:0},pressure_altitude_ft:0,density_altitude_ft:0,temperature_c:15,oat_c:15,altimeter_inhg:29.92,
     metar:{raw:`${icao} 151200Z 00000KT 10SM CLR 15/10 A2992`,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
     runways:[{runway_id:'12/30',length_ft:10000,width_ft:150,heading:120,le_ident:'12',he_ident:'30',le_heading_degT:120,he_heading_degT:300,surface:'ASPH',wind_components:{headwind_kt:0,tailwind_kt:0,crosswind_kt:0}}]});
-  await context.route('**/*',route=>{
+  await context.route('**/*',async route=>{
    const u=new URL(route.request().url());if(u.origin!==base)return route.abort();
    const json=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+   if(u.pathname.endsWith('/signoffs')&&route.request().method()==='POST'){signoffPosts++;if(holdSignoff){holdSignoff=false;signoffStarted?.();await heldSignoff;}}
+   if(holdUpload&&u.pathname.startsWith('/api/missions/')&&route.request().method()==='PUT'){holdUpload=false;uploadStarted?.();await heldUpload;return route.continue();}
    if(u.pathname.startsWith('/api/airports/')){const ident=u.pathname.split('/').at(-1);return json({ok:true,airport:{ident,name:ident==='KAIZ'?'Lee C Fine Memorial':ident==='KHII'?'Lake Havasu City Airport':'Synthetic '+ident}});}
    if(u.pathname==='/api/mission'){
     const point=code=>{const p=airport(code);if(code==='T82'){p.airport.elevation_ft=1695;p.pressure_altitude_ft=1695;p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:5002,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}if(code==='KAIZ'){p.airport.name='Lee C Fine Memorial';p.airport.elevation_ft=869;p.pressure_altitude_ft=816;p.runways=[{...p.runways[0],runway_id:'04/22',length_ft:6497,heading:40,le_ident:'04',he_ident:'22',le_heading_degT:40,he_heading_degT:220}];if(missingKaizTemperature){delete p.metar.temp;delete p.temperature_c;delete p.oat_c;p.density_altitude_ft=null;p.metar.raw='METAR KAIZ 030556Z AUTO 17008KT 10SM CLR A2997 RMK AO2';}}if(code==='KHII'){p.airport.name='Lake Havasu City Airport';p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:8000,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}return p;};
@@ -54,15 +58,55 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(async()=>{saveCurrentDraft();await flushMissionSyncQueue();});
   assert.equal(await page.evaluate(()=>findLocalMissionRecord(window.currentMissionMeta.id).server_revision),signedRevision,'cache timestamp alone must not advance revision');
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),true,'routine autosave retains acknowledgment');
-  await page.evaluate(()=>acknowledgeMissionNotams('dest'));
+  notices=[{raw:'!DTO RWY 12 RWY END ID LGT U/S'}];
+  await page.evaluate(()=>refreshNotams());
+  await page.evaluate(()=>openMissionGateReview('f50','dest'));
+  const signoffWaiting=new Promise(resolve=>{signoffStarted=resolve;});holdSignoff=true;
+  await page.locator('#f50Review_dest [data-notam-review="dest"]').click();
+  await page.locator('#f50Review_dest').getByText('Saving your draft and individual review…',{exact:true}).waitFor();
+  assert(await page.locator('#f50Review_dest [data-notam-review="dest"]').isDisabled());
+  await signoffWaiting;const pendingPosts=signoffPosts;
+  await page.evaluate(()=>acknowledgeMissionNotams('dest'));assert.equal(signoffPosts,pendingPosts,'duplicate activation during save submits no duplicate signoff');
+  releaseSignoff();await page.locator('#f50Review_dest').getByText('Review recorded for this mission revision.',{exact:false}).waitFor();
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')),true,'departure and destination reviews coexist on one revision');
+  await page.evaluate(()=>openMissionGateReview('f50','dest'));
+  assert.equal(await page.locator('#landingRunwayGate').innerText(),'PASS','same panel immediately updates without navigating to TOLD');
+  assert.equal(await page.locator('#f50Review_dest [data-notam-review="dest"]').innerText(),'Review recorded ✓');
+  assert(await page.locator('#f50Review_dest [data-notam-review="dest"]').isDisabled());
+  assert.match(await page.locator('#f50Review_dest [data-notam-review-note="dest"]').innerText(),/Review recorded for this mission revision/);
+  fs.mkdirSync(path.join(root,'../../artifacts/v52640-review'),{recursive:true});await page.locator('#f50Review_dest').screenshot({path:path.join(root,'../../artifacts/v52640-review/same-panel-recorded.jpg')});
+  assert.equal(dialogs.length,0,dialogs.join('\n'));
+  // Reproduce obstacle review while an earlier upload is in flight and a newer
+  // edit is queued. The review must wait for BOTH uploads, not report a conflict.
+  notices=[{raw:'!BPT OBST TOWER LGT U/S'}];await page.evaluate(()=>refreshDepartureNotams(true));await page.waitForLoadState('networkidle');
+  const startedUpload=new Promise(resolve=>{uploadStarted=resolve;});holdUpload=true;
+  await page.evaluate(()=>{$('taxiFuel').value=210;recalculate();saveCurrentDraft();void flushMissionSyncQueue();});
+  await startedUpload;
+  await page.evaluate(()=>{$('taxiFuel').value=220;recalculate();saveCurrentDraft();});
+  const postsBefore=signoffPosts;
+  await page.locator('#perfObs').selectOption('true');
+  await page.getByText('Saving your draft and obstacle review…',{exact:true}).waitFor();
+  assert(await page.locator('#perfObs').isDisabled());assert.equal(signoffPosts,postsBefore,'no review submitted against an unsaved revision');
+  releaseUpload();await page.getByText('Obstacle review recorded:',{exact:false}).waitFor();
+  assert.equal(await page.locator('#perfObs').inputValue(),'true');
+  assert.equal(await page.evaluate(()=>individualObstacleDisposition()),true);
+  assert.equal(await page.evaluate(()=>findLocalMissionRecord(window.currentMissionMeta.id).server_sync_state),'synced');
+  assert.equal(signoffPosts,postsBefore+1,'one review submitted after the queue drains');
   assert.equal(dialogs.length,0,dialogs.join('\n'));
   await page.evaluate(()=>{$('taxiFuel').value=250;recalculate();});assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'new fuel plan invalidates review');
   notices=[{text:'!BPT 11/001 BPT RWY 12/30 CLSD'}];noticeTime='2026-11-15T12:01:00Z';
   await page.evaluate(()=>refreshDepartureNotams(true));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'acknowledgment cannot clear runway closure');
   assert.equal(await page.evaluate(()=>effectiveDepartureRunwayAssessment().state),'CLOSED');
-  assert(dialogs.some(s=>s.includes('remains blocking')),dialogs.join('\n'));dialogs.length=0;
+  await page.evaluate(()=>openMissionGateReview('f50','dep'));
+  assert.equal(await page.locator('#takeoffRunwayGate').innerText(),'NO-GO');
+  assert.match(await page.locator('#f50Review_dep [data-notam-review-note="dep"]').innerText(),/Review recorded.*remains blocking/);
+  assert.equal(await page.locator('#f50Review_dep [data-notam-review="dep"]').innerText(),'Review recorded ✓');
+  assert.equal(dialogs.length,0,dialogs.join('\n'));
+  await page.evaluate(()=>refreshNotams());await page.evaluate(()=>acknowledgeMissionNotams('dest'));await page.evaluate(()=>openMissionGateReview('f50','dest'));
+  assert.equal(await page.locator('#landingRunwayGate').innerText(),'NO-GO','a recorded destination review never clears the actual runway closure');
+  assert.match(await page.locator('#f50Review_dest [data-notam-review-note="dest"]').innerText(),/Review recorded.*remains blocking/);
+  console.log('PASS immediate NOTAM feedback and sync race: Saving, duplicate prevention, recorded status and landing gate in same panel, queued upload drain before obstacle signoff, closure hard stops retained.');
   await page.evaluate(async()=>{
    const record={...draftRecord(),id:newMissionId(),state:{...captureCurrentPlanState(),captain_weight_lb:212,fo_weight_lb:205,taxi_fuel_lb:0}};
    await restoreArchivedFlightPlan(record,0,{fromDraft:true});

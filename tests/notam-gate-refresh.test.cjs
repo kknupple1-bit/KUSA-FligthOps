@@ -1,7 +1,25 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const {fn}=require('./helpers/f50-gate-harness.cjs');
+const reviewSource=fs.readFileSync(path.join(__dirname,'../public/mission-review.js'),'utf8');
 function elements(){const values=new Map();return id=>{if(!values.has(id))values.set(id,{value:'',textContent:'',innerHTML:'',className:''});return values.get(id);};}
+
+test('review waits for a newer queued save after the earlier in-flight upload',async()=>{
+ const record={id:'trip',server_mission_id:'server-trip',server_sync_state:'queued'},queue=[{local_id:'trip',change_id:'new-save'}];let passes=0;
+ const c=vm.createContext({window:{currentMissionMeta:{id:'trip'}},navigator:{onLine:true},missionSyncInFlight:Promise.resolve(),saveCurrentDraft(){},getMissionSyncQueue:()=>queue,findLocalMissionRecord:()=>record,
+  flushMissionSyncQueue:async()=>{passes++;c.missionSyncInFlight=null;if(passes===2){queue.length=0;record.server_sync_state='synced';}}});
+ vm.runInContext(reviewSource.slice(0,reviewSource.lastIndexOf('installMissionGateReviews();')),c);
+ const result=await vm.runInContext('syncMissionBeforeReview()',c);assert.equal(result.id,'trip');assert.equal(passes,2);
+});
+
+for(const scenario of ['conflict','pending','offline','changed-mission'])test('review save fails safely for '+scenario+' without masking it as another condition',async()=>{
+ const record={id:'trip',server_mission_id:'server-trip',server_sync_state:scenario==='conflict'?'conflict':'queued'};let calls=0;
+ const c=vm.createContext({window:{currentMissionMeta:{id:'trip'}},navigator:{onLine:scenario!=='offline'},missionSyncInFlight:null,saveCurrentDraft(){},getMissionSyncQueue:()=>[{local_id:'trip',change_id:'one'}],findLocalMissionRecord:()=>record,
+  flushMissionSyncQueue:async()=>{calls++;if(scenario==='changed-mission')c.window.currentMissionMeta.id='other';}});
+ vm.runInContext(reviewSource.slice(0,reviewSource.lastIndexOf('installMissionGateReviews();')),c);
+ const expected={conflict:/revision conflict/,pending:/still waiting to sync/,offline:/Reconnect/,['changed-mission']:/active mission changed/}[scenario];
+ await assert.rejects(vm.runInContext('syncMissionBeforeReview()',c),expected);assert.equal(calls,1,'no repeated unchanged upload or automatic conflict override');
+});
 test('non-impacting notices clear automatically without creating any pilot signoff; exceptions fail closed',()=>{
  const $=elements(),button={hidden:false},note={textContent:''};
  const c=vm.createContext({$,document:{getElementById:$,querySelectorAll:s=>s.includes('-note=')?[note]:[button]},window:{currentMissionMeta:{id:'trip'}},cloudSyncUser:{id:'pilot'},findLocalMissionRecord:()=>({server_revision:1}),cleanICAO:x=>x,selectedRunwayObj:()=>c.runway?{runway_id:c.runway}:null,departureObstacleReview:{items:[]},departureNotams:{},currentNotams:{}});

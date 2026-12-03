@@ -14,8 +14,13 @@ function syncMissionNotamGate(id,which){
  const automatic=checked&&missionNotamAutomatic(which),reviewed=checked&&(automatic||missionNotamReviewed(which)),unresolved=checked&&report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft);
  el.textContent=closed?'CHECKED • CLOSED':unresolved?'RESTRICTION UNRESOLVED':automatic?'CHECKED • NO RUNWAY IMPACT':reviewed?'REVIEWED':checked?'PILOT REVIEW REQUIRED':report.status==='UNAVAILABLE'?'NOT AVAILABLE':report.status==='CHECKING'?'CHECKING…':'NOT CHECKED';
  el.className=closed?'bad':reviewed&&!unresolved?'ok':'warn';
- document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{button.hidden=automatic;});
- document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{note.textContent=automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';});
+ const kind=which==='dep'?'departure_notam':'destination_notam',context=missionNotamContext(which),review=currentIndividualReview(kind,context),request=missionReviewRequests.get(kind);
+ const saving=request?.state==='saving',error=request?.key===JSON.stringify(context)&&request.state==='error'?request.error:null;
+ document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{button.hidden=automatic;button.disabled=saving||!!review;button.textContent=saving?'Saving review…':review?'Review recorded ✓':'Record my NOTAM review';});
+ document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
+  note.className='small '+(error?'bad':review&&!closed&&!unresolved?'ok':'warn');
+  note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for this mission revision. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
+ });
 }
 // Conservative automatic screening is separate from an individual pilot signoff.
 // Unknown notices, obstacles, selected-runway issues and all restrictions remain exceptions.
@@ -37,6 +42,7 @@ function missionNotamAutomatic(which){
 function missionNotamAssessmentSatisfied(which){return missionNotamAutomatic(which)||missionNotamReviewed(which);}
 // Acknowledgments are never taken from another pilot's mission payload.
 const individualMissionReviews=new Map();
+const missionReviewRequests=new Map();
 function missionNotamContext(which){
  const report=which==='dep'?departureNotams:currentNotams;
  const runway=selectedRunwayObj(which);
@@ -62,9 +68,9 @@ function missionNotamReviewed(which){
 async function recordIndividualSignoff(kind,outcome,context){
  if(!navigator.onLine)throw new Error('Reconnect to record your individual review.');
  await ensureCloudSyncUser(true);
- saveCurrentDraft();await flushMissionSyncQueue();
- const record=findLocalMissionRecord(window.currentMissionMeta?.id);
- if(!record?.server_mission_id||record.server_sync_state!=='synced')throw new Error('Save and resolve any mission conflict before recording review.');
+ const record=await syncMissionBeforeReview();
+ if(context.mission_id&&context.mission_id!==record.id)throw new Error('The active mission changed. Review the current plan again.');
+ if(JSON.stringify(context)!==JSON.stringify(kind==='pilot_review'?missionPilotContext():missionNotamContext(kind==='destination_notam'?'dest':'dep')))throw new Error('Mission data or runway changed while saving. Review the current plan again.');
  const response=await fetch(`/api/missions/${encodeURIComponent(record.server_mission_id)}/signoffs`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({expected_revision:record.server_revision,kind,outcome,context})});
  const body=await response.json();
@@ -73,6 +79,32 @@ async function recordIndividualSignoff(kind,outcome,context){
  updateLocalMissionRecord(record.id,{server_signoffs:body.mission.signoffs});
  individualMissionReviews.set(individualReviewKey(kind,context),body.mission.signoffs.filter(s=>s.user_id===cloudSyncUser.id&&s.kind===kind&&s.revision===record.server_revision).at(-1));
  return body.mission;
+}
+async function syncMissionBeforeReview(){
+ const missionId=window.currentMissionMeta?.id;if(!missionId)throw new Error('Open a saved mission before recording review.');
+ saveCurrentDraft();
+ for(let pass=0;pass<3;pass++){
+  const busy=typeof missionSyncInFlight!=='undefined'&&!!missionSyncInFlight;
+  const before=JSON.stringify(getMissionSyncQueue().filter(item=>item.local_id===missionId));
+  await flushMissionSyncQueue();
+  if(window.currentMissionMeta?.id!==missionId)throw new Error('The active mission changed. Review the current plan again.');
+  const record=findLocalMissionRecord(missionId);
+  if(record?.server_sync_state==='conflict')throw new Error('This mission has a revision conflict. Open Flight Plans to resolve it; your local copy is preserved.');
+  if(record?.server_sync_state==='auth_required'||record?.server_sync_state==='wrong_account')throw new Error('Sign in with an authorized account and sync this draft before recording review.');
+  const after=JSON.stringify(getMissionSyncQueue().filter(item=>item.local_id===missionId));
+  if(record?.server_mission_id&&record.server_sync_state==='synced'&&after==='[]')return record;
+  // An earlier upload can finish while this save remains queued. Drain that new
+  // pass, but never repeatedly retry an unchanged failed upload or a conflict.
+  if(!navigator.onLine)throw new Error('Reconnect and sync your draft before recording review.');
+  if(!busy&&before===after)break;
+ }
+ throw new Error('Your draft is still waiting to sync. No review was recorded. Wait for CLOUD SYNCED, then try again.');
+}
+function refreshMissionReviewDisplays(){
+ updateDepartureRunwayAssessment();updateLandingRunwayAssessment();applyLandingRunwayGateToStatus();syncTakeoffSection();updateToldCard();
+ if(window.currentMissionMeta?.aircraft==='F900B'){f9UpdateOperationalGate();f9RenderCanonicalParityFields();}
+ for(const aircraft of ['f50','f9'])for(const which of ['dep','dest'])syncMissionNotamGate(aircraft+'Canon'+(which==='dep'?'Dep':'Dest')+'Notam',which);
+ classifyOperationalGates();
 }
 async function recordMissionPilotReview(){
  const restricted=[departureNotams,currentNotams].some(r=>r.status!=='CHECKED'||r.runway_state==='CLOSED'||r.runway_state==='RESTRICTED');
@@ -87,16 +119,31 @@ function showMissionReviewHistory(){
 async function acknowledgeMissionNotams(which){
  const report=which==='dep'?departureNotams:currentNotams;
  const context=missionNotamContext(which);
- if(report.status!=='CHECKED'||!context.runway){alert('Retrieve current NOTAMs and select a runway before review.');return;}
+ const kind=which==='dep'?'departure_notam':'destination_notam';
+ if(missionReviewRequests.get(kind)?.state==='saving'||currentIndividualReview(kind,context))return;
+ if(report.status!=='CHECKED'||!context.runway){missionReviewRequests.set(kind,{key:JSON.stringify(context),state:'error',error:'Retrieve current NOTAMs and select a runway before review.'});refreshMissionReviewDisplays();return;}
  const hardStop=report.runway_state==='CLOSED'||(report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft));
+ const request={key:JSON.stringify(context),state:'saving'};missionReviewRequests.set(kind,request);refreshMissionReviewDisplays();
  try{
-  await recordIndividualSignoff(which==='dep'?'departure_notam':'destination_notam',hardStop?'reviewed_restriction':'reviewed_no_conflict',context);
-  if(hardStop)alert('Review recorded. The runway closure or unresolved restriction remains blocking.');
-  updateDepartureRunwayAssessment();syncTakeoffSection();updateToldCard();
-  if(window.currentMissionMeta?.aircraft==='F900B'){f9UpdateOperationalGate();f9RenderCanonicalParityFields();}
-  for(const aircraft of ['f50','f9'])syncMissionNotamGate(aircraft+'Canon'+(which==='dep'?'Dep':'Dest')+'Notam',which);
-  classifyOperationalGates();
- }catch(e){alert('Review was not cleared: '+e.message);}
+  await recordIndividualSignoff(kind,hardStop?'reviewed_restriction':'reviewed_no_conflict',context);request.state='complete';
+ }catch(e){request.state='error';request.error=e.message;}
+ finally{refreshMissionReviewDisplays();}
+}
+function syncObstacleReviewFeedback(){
+ const control=$('perfObs');if(!control)return;
+ let note=$('obstacleReviewFeedback');if(!note){note=document.createElement('p');note.id='obstacleReviewFeedback';note.setAttribute('role','status');note.setAttribute('aria-live','polite');control.after(note);}
+ const context=missionNotamContext('dep'),review=currentIndividualReview('obstacle_review',context),request=missionReviewRequests.get('obstacle_review');
+ const saving=request?.state==='saving',error=request?.key===JSON.stringify(context)&&request.state==='error'?request.error:null;
+ control.disabled=saving;note.className='small '+(error||review?.outcome==='conflict'?'bad':review?'ok':'warn');
+ note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :'';
+}
+async function recordObstacleReviewSelection(){
+ const control=$('perfObs'),value=control?.value;if(!control||!value||missionReviewRequests.get('obstacle_review')?.state==='saving')return;
+ const context=missionNotamContext('dep'),request={key:JSON.stringify(context),state:'saving'};
+ missionReviewRequests.set('obstacle_review',request);control.value='';syncObstacleReviewFeedback();
+ try{await recordIndividualSignoff('obstacle_review',value==='false'?'conflict':'reviewed_no_conflict',context);control.value=value;request.state='complete';}
+ catch(e){request.state='error';request.error=e.message;}
+ finally{renderDepartureObstacleReview();recalculate();updateToldCard();syncObstacleReviewFeedback();}
 }
 async function evaluateMissionNotams(aircraft,which){
  const detail=document.getElementById(aircraft+'Review_'+which),button=detail?.querySelector('button');
@@ -135,7 +182,7 @@ function installMissionGateReviews(){
     const panel=document.getElementById(aircraft==='f50'?(kind==='dep'?'missionDepartureRunwayReview':'missionDestinationRunwayReview'):(kind==='dep'?'f9MissionDepartureRunwayReview':'f9MissionDestinationRunwayReview'));
     if(panel){body.append(panel);const refresh=panel.querySelector('button');if(refresh){refresh.removeAttribute('onclick');refresh.textContent='Refresh / Evaluate NOTAMs';refresh.addEventListener('click',()=>evaluateMissionNotams(aircraft,kind));}}
     const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.textContent='Record my NOTAM review';acknowledge.dataset.notamReview=kind;acknowledge.addEventListener('click',()=>acknowledgeMissionNotams(kind));body.append(acknowledge);
-    const personal=document.createElement('p');personal.className='small';personal.dataset.notamReviewNote=kind;personal.textContent='Pilot disposition is required only for a possible operational impact or an unclassified notice. Closures, unresolved restrictions and performance limits remain in effect.';body.append(personal);
+    const personal=document.createElement('p');personal.className='small';personal.dataset.notamReviewNote=kind;personal.setAttribute('role','status');personal.setAttribute('aria-live','polite');personal.textContent='Pilot disposition is required only for a possible operational impact or an unclassified notice. Closures, unresolved restrictions and performance limits remain in effect.';body.append(personal);
     const note=document.createElement('p');note.className='small';note.textContent='This check applies to the selected airport and runway. CHECKED means data was retrieved; review all notices and runway restrictions below. Opening this panel does not complete the check.';body.prepend(note);
    }
   });
