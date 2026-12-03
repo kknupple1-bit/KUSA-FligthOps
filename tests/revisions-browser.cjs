@@ -130,8 +130,11 @@ const root=path.resolve(__dirname,'..');
    await page.evaluate(trip=>{$('homeAircraft').value='N33AP';$('homeDep').value=trip.dep;$('homeDest').value=trip.dest;$('homeFOB').value=trip.fuel;$('homeMissionFuel').value=trip.burn;$('homeTripDate').value=localISODate(new Date());startNewTrip();},trip);
    await page.waitForFunction(trip=>missionData?.departure?.icao===trip.dep&&missionData?.destination?.icao===trip.dest&&departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED',trip);
    await page.evaluate(trip=>{$('paxRequested').value=trip.pax;setPassengerCount();setBaggageFromTotal(trip.bag);recalculate();},trip);
-   await page.waitForLoadState('networkidle');await page.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED');
-   const results=await page.evaluate(()=>({dep:$('dep').value,dest:$('dest').value,bfl:valueOrNull('perfBFL'),lfl:valueOrNull('landFieldLen'),to:$('toStatus').textContent,fuel:latestCalc.landingFuel,autoDep:missionNotamAutomatic('dep'),autoDest:missionNotamAutomatic('dest'),depReport:departureNotams,destReport:currentNotams,signedDep:missionNotamReviewed('dep'),signedDest:missionNotamReviewed('dest'),fob:$('fobVerified').checked}));
+   await page.waitForLoadState('networkidle');
+   // Wait and capture in the same browser turn. A scheduled refresh may start
+   // between two separate protocol calls, even after the previous check passed.
+   const ready=await page.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&JSON.stringify({dep:$('dep').value,dest:$('dest').value,bfl:valueOrNull('perfBFL'),lfl:valueOrNull('landFieldLen'),to:$('toStatus').textContent,fuel:latestCalc.landingFuel,autoDep:missionNotamAutomatic('dep'),autoDest:missionNotamAutomatic('dest'),depReport:departureNotams,destReport:currentNotams,signedDep:missionNotamReviewed('dep'),signedDest:missionNotamReviewed('dest'),fob:$('fobVerified').checked}));
+   const results=JSON.parse(await ready.jsonValue());await ready.dispose();
    assert.equal(results.dep,trip.dep);assert.equal(results.dest,trip.dest);assert(results.bfl>0&&results.lfl>0,JSON.stringify(results));assert(!/OUT OF RANGE|WEATHER REQUIRED/.test(results.to));assert.equal(results.fuel,trip.fuel-200-trip.burn);
    assert(results.autoDep&&results.autoDest,JSON.stringify(results));assert(!results.signedDep&&!results.signedDest&&!results.fob,'automatic assessment must never fabricate pilot or fuel verification');
   }
