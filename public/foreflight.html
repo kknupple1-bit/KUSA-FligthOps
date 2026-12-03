@@ -1,18 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Create KUSA Trip — ForeFlight</title><link rel="stylesheet" href="/foreflight.css"><link rel="stylesheet" href="/numeric-entry.css"></head>
-<body><main><header><a href="/">FlightOps</a><span>ForeFlight integration • v5.26.38</span></header>
+<body><main><header><a href="/">FlightOps</a><span>ForeFlight integration • v5.26.39</span></header>
 <h1>Create KUSA Trip</h1><p>Send a ForeFlight Navlog / flight-plan PDF straight from its Share menu. No email or saving to Files.</p>
 <p id="status" role="status">Checking your account…</p>
 <section id="setup" hidden>
-<h2>Connect this iPad</h2><p>Create your connection below, copy its key, then tap <b>Install Create KUSA Trip</b>. Paste the key when Shortcuts asks. The shortcut already contains the Live address and all its actions.</p>
+<h2>Connect ForeFlight</h2>
+<div class="setup-guide"><h3>Which device are you using?</h3><p><b>iPad / iPhone:</b> set up the share action on that device using the four steps below. Sign in to FlightOps and have Apple Shortcuts installed on the iPad; no GoDaddy login is needed.</p><p><b>Windows PC:</b> you can open and work on synced FlightOps trips here. The ForeFlight Mobile share action runs on your iPad, not in Windows. First share and review the plan on the iPad, create its trip, then open <a href="/">FlightOps → Flight Plans → Refresh</a> here using your authorized account. This is a PDF handoff, not a live link to your ForeFlight account.</p><p><b>Already installed?</b> <a href="#connectionsHeading">Find your connection and tap Reconnect</a>. Keep the same shortcut and key. Only a revoked connection needs a new setup.</p></div>
+<ol id="setupProgress" class="setup-progress" aria-label="iPad setup progress"><li id="stepConnect">1. Create connection</li><li id="stepCopy">2. Copy key</li><li id="stepInstall">3. Add shortcut</li><li>4. Share PDF from ForeFlight</li></ol>
+<h3>1. Create your iPad connection</h3><p>On the iPad, sign in to this FlightOps page and tap <b>Create upload connection</b> below. This is a one-time setup for that device.</p>
 <p id="installerState" role="status">Checking the ready-made shortcut…</p><a id="liveSetupLink" hidden>Open Live setup</a>
 <p>The connection can only upload PDFs. It cannot read missions, create a trip, or record pilot reviews. It expires after seven days or when the linked sign-in is revoked. You can revoke it here at any time.</p>
 <p id="readerStatus" role="status">Checking PDF importing…</p>
 <label>Connection name<input id="deviceLabel" maxlength="60" value="ForeFlight iPad"></label><button id="connect" disabled>Create upload connection</button>
-<div id="credentials" hidden><p class="warning">Copy these values into your own iPad Shortcut. Keep the upload key private. It is shown only now; it is not a FlightOps password.</p>
+<div id="credentials" hidden><h3>2. Copy your upload key</h3><p class="warning">Tap <b>Copy upload key</b>. Keep it private; it is shown only now.</p>
 <label>Upload key<input id="uploadKey" type="password" readonly autocomplete="off"></label><button id="copyKey">Copy upload key</button>
-<a id="installShortcut" class="install-button" target="_blank" rel="noopener noreferrer" hidden>Install Create KUSA Trip</a>
-<p>In Shortcuts, paste your own key into the setup question and finish adding the shortcut. Then use ForeFlight → Share PDF → <b>Create KUSA Trip - Installer</b>, the name of the ready-made share action.</p>
+<h3>3. Add the ready-made shortcut</h3><p>Tap the install button below. In Apple Shortcuts choose <b>Set Up Shortcut</b> / <b>Add Shortcut</b> as shown, paste your key when asked, and finish adding it. No action or header editing is needed.</p><a id="installShortcut" class="install-button" target="_blank" rel="noopener noreferrer" hidden>Install Create KUSA Trip</a>
+<h3>4. Test from ForeFlight</h3><p>In ForeFlight Mobile open your plan, tap <b>Share PDF</b>, then choose <b>Create KUSA Trip - Installer</b> (the installed shortcut’s name). If it is absent, use <b>More</b> in the Share menu. Allow the connection to FlightOps when iPad asks. FlightOps opens a review page: confirm the airports and fuel, then tap <b>Create trip and open FlightOps</b>. No email or saving to Files is required.</p><p><b>If it stops:</b> expired connection → Reconnect below; upload error → read the returned message; missing share action → confirm Show in Share Sheet in Shortcuts. Do not rebuild a working shortcut to fix a server PDF error.</p>
 <details><summary>Advanced connection details</summary><label>Upload URL<textarea id="uploadUrl" readonly rows="3" spellcheck="false"></textarea></label><button id="copyUrl">Copy upload URL</button></details>
 <p id="expiry"></p><button id="hideKey">Hide and clear key</button></div>
 <details><summary>Advanced manual setup</summary>
@@ -25,7 +28,7 @@
 <p id="previewGateway" class="warning" hidden>Preview’s GoDaddy access layer must also allow the Shortcut request. Use the shared Preview URL on this iPad first. If the Shortcut returns a GoDaddy sign-in page instead of a review link, report it here.</p>
 </details>
 <p>Text-based PDFs only, up to 4 MB / 20 pages. Image-only/scanned or password-protected documents are rejected. Missing or conflicting fields are left for your review. No third-party AI or email service receives the PDF.</p>
-<h2>Your upload connections</h2><p>When a connection expires, sign in here and tap <b>Reconnect</b> for that iPad. Keep the same Shortcut and key, then share the PDF again. A revoked connection requires a new setup.</p><div id="connections"></div><h2>Recent incoming plans</h2><p>Use the review link returned by your Shortcut. Pending plans expire after 48 hours. Sending the same PDF again returns the same review; it does not create another trip.</p>
+<h2 id="connectionsHeading">Your upload connections</h2><p>When a connection expires, sign in here and tap <b>Reconnect</b> for that iPad. Keep the same Shortcut and key, then share the PDF again. A revoked connection requires a new setup.</p><div id="connections"></div><h2>Recent incoming plans</h2><p>Use the review link returned by your Shortcut. Pending plans expire after 48 hours. Sending the same PDF again returns the same review; it does not create another trip.</p>
 </section>
 <section id="review" hidden><h2>Review the incoming plan</h2><p id="source"></p><div id="warnings" class="warning"></div><dl id="evidence"></dl>
 <form id="tripForm"><label>Aircraft<select id="aircraft" required></select></label>
@@ -34,4 +37,4 @@
 <p id="defaults"></p><p>No crew, passengers, baggage, weather, runway selections, FOB verification or pilot signoffs transfer from ForeFlight. Review loading and performance in the new trip.</p>
 <label class="check"><input id="reviewed" type="checkbox" required> I checked the aircraft, airports, local date, fuel units and definitions against my plan. FOB is ramp fuel; trip burn excludes taxi, reserves and fuel remaining at landing.</label><button id="createTrip" type="submit">Create trip and open FlightOps</button></form>
 <a id="existing" hidden>Open the trip already created from this PDF</a></section>
-</main><script src="/numeric-entry.js" defer></script><script src="/foreflight.js" defer></script></body></html>
+</main><script src="/numeric-entry.js" defer></script><script src="/airport-names.js" defer></script><script src="/foreflight.js" defer></script></body></html>

@@ -50,6 +50,23 @@ test('repeated unavailable NOTAM checks do not repeat messages or clear closure 
  assert.equal($('landStatus').textContent,'PARTIAL AUTO DATA • NOTAM VERIFY');c.currentNotams.status='CHECKED';vm.runInContext('applyLandingRunwayGateToStatus()',c);assert.equal($('landStatus').textContent,'PARTIAL AUTO DATA');
  c.a.state='CLOSED';vm.runInContext('applyLandingRunwayGateToStatus()',c);assert.equal($('landStatus').textContent,'NO-GO • SELECTED RUNWAY CLOSED');
 });
+
+test('NOTAM gate messages distinguish loaded pilot review from missing retrieval',()=>{
+ const $=elements(),c=vm.createContext({$,perfIsManual:()=>false,valueOrNull:()=>4000,missionNotamAssessmentSatisfied:()=>false,runwayImpactSummary:()=>'',departureNotams:{status:'CHECKED'},currentNotams:{status:'CHECKED'},effectiveDepartureRunwayAssessment:()=>c.a,effectiveLandingRunwayAssessment:()=>c.a});
+ c.a={runway:{runway_id:'14'},published:8000,usable:8000,state:'OPEN',source:'PUBLISHED'};
+ vm.runInContext(fn('updateDepartureRunwayAssessment')+'\n'+fn('updateLandingRunwayAssessment'),c);
+ for(const status of ['CHECKED','CHECKING','UNAVAILABLE','NOT_CHECKED']){
+  c.departureNotams.status=c.currentNotams.status=status;vm.runInContext('updateDepartureRunwayAssessment();updateLandingRunwayAssessment()',c);
+  for(const id of ['takeoffRunwayGateNote','landingRunwayGateNote']){
+   const message=$(id).textContent;
+   if(status==='CHECKED'){assert.match(message,/notices loaded/);assert.match(message,/Record my NOTAM review/);assert(!/unavailable|incomplete|failed/.test(message));}
+   if(status==='CHECKING')assert.match(message,/Retrieving/);
+   if(status==='UNAVAILABLE')assert.match(message,/retrieval failed/);
+   if(status==='NOT_CHECKED')assert.match(message,/not been retrieved/);
+  }
+ }
+ c.a.state='CLOSED';vm.runInContext('updateDepartureRunwayAssessment();updateLandingRunwayAssessment()',c);assert.equal($('takeoffRunwayGate').textContent,'NO-GO');assert.equal($('landingRunwayGate').textContent,'NO-GO');
+});
 for(const which of ['dep','dest'])test('late '+which+' NOTAM response cannot replace the new airport assessment',async()=>{
  const $=elements(),name=which==='dep'?'refreshDepartureNotams':'refreshNotams';$('dep').value=$('dest').value='T82';let finishOld,started;
  const oldStarted=new Promise(resolve=>{started=resolve;});

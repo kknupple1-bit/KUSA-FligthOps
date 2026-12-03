@@ -1,6 +1,6 @@
 {
   "name": "kusa-flightops",
-  "version": "5.26.38",
+  "version": "5.26.39",
   "private": true,
   "main": "server.js",
   "engines": {

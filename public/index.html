@@ -1247,17 +1247,17 @@ details summary{cursor:pointer;margin-top:8px}
 <script src="/weather-math.js"></script>
 <script>function weatherNumber(value){return KUSAWeatherMath.number(value);}</script>
 <meta name="apple-mobile-web-app-title" content="FlightOps"/>
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5.26.38"/>
-<link rel="apple-touch-icon" sizes="167x167" href="/icons/icon-167.png?v=5.26.38"/>
-<link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png?v=5.26.38"/>
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=5.26.38"/>
-</head>
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5.26.39"/>
+<link rel="apple-touch-icon" sizes="167x167" href="/icons/icon-167.png?v=5.26.39"/>
+<link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png?v=5.26.39"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=5.26.39"/>
+<style>#manualWxTarget,#manualWxMode,#f9ManualWxTarget,#f9ManualWxMode{background:#091f35;color:#edf4fb;color-scheme:dark}button[hidden]{display:none!important}</style></head>
 <body>
 <div id="secureOfflineBanner" style="display:none;position:sticky;top:0;z-index:99999;background:#5d430d;color:#ffe8a3;border-bottom:1px solid #b98a1f;padding:8px 12px;text-align:center;font-weight:700">SECURE OFFLINE MODE — trusted-device authorization active. Live weather, NOTAM and server write functions require a network connection.</div>
 <div id="pullRefreshIndicator" aria-live="polite" style="position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translate(-50%,-72px);z-index:100000;min-width:170px;max-width:calc(100vw - 24px);padding:9px 14px;border:1px solid #31506f;border-radius:999px;background:#06182c;color:#d7e6f7;text-align:center;font-size:12px;font-weight:800;box-shadow:0 5px 18px rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:transform .14s ease,opacity .14s ease">Pull to refresh</div>
 
 <style id="v52613-ux-cleanup">
-/* v5.26.38 — responsive V-speeds + operational gate hierarchy */
+/* v5.26.39 — responsive V-speeds + operational gate hierarchy */
 /* Desktop and iPad: V-speeds remain one left-to-right row. */
 #toldView .told-speeds,#f900bView .told-speeds{grid-template-columns:repeat(5,minmax(0,1fr))!important}
 /* Mission speed groups also stay horizontal on tablet-class displays. */
@@ -1280,7 +1280,7 @@ details summary{cursor:pointer;margin-top:8px}
 }
 </style>
 <style id="v52616-mobile-stabilization">
-/* v5.26.38 — build identification stays in the header, clear of navigation. */
+/* v5.26.39 — build identification stays in the header, clear of navigation. */
 #buildBadge{position:static;display:inline-block;margin-top:6px;padding:4px 8px;
   background:#061829;border:1px solid #31506f;border-radius:6px;font:11px Arial;
   line-height:1.4;color:#b8cfe4;max-width:100%;box-sizing:border-box}
@@ -1289,7 +1289,7 @@ details summary{cursor:pointer;margin-top:8px}
   .platform-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 
-/* v5.26.38 — shared Mobile / Responsive Stabilization; final cascade. */
+/* v5.26.39 — shared Mobile / Responsive Stabilization; final cascade. */
 main,.card,.told-card,.told-panel,.told-op-panel,.f900b-shell,.canonical-post-card,
 .row,.told-grid,.told-op-metrics,.told-op-grid,.told-op-details,.told-prep-grid,
 .canonical-perf-source,.canonical-perf-grid,.f900b-inputs,.f900b-results{
@@ -1365,7 +1365,7 @@ canvas,svg,img{max-width:100%}
 </style>
 
 <header>
-<div class="brand-block"><h1><span class="brand-main">KUSA FlightOps</span><span class="brand-suffix">Performance + W&amp;B</span></h1><div class="sub">N33AP • Falcon 50-4 + N699BG • Falcon 900B • Hosted Web / iOS-Ready</div><div id="buildBadge">FlightOps v5.26.38</div></div>
+<div class="brand-block"><h1><span class="brand-main">KUSA FlightOps</span><span class="brand-suffix">Performance + W&amp;B</span></h1><div class="sub">N33AP • Falcon 50-4 + N699BG • Falcon 900B • Hosted Web / iOS-Ready</div><div id="buildBadge">FlightOps v5.26.39</div></div>
 <div class="platform-tabs">
 <button class="active" id="homeTabBtn" onclick="showPlatformView('home')" type="button">Menu</button>
 <button id="newtripTabBtn" onclick="openNewTripForm()" type="button">New Trip</button>
@@ -1642,6 +1642,7 @@ PAX entered does not equal PAX seated. Weight &amp; balance is flagged incomplet
 <div><label>Manual Weather Note</label><input id="manualWxNote" placeholder="Optional source / remarks"/></div>
 <div><label>Update / Toggle</label><button id="manualWxActionBtn" onclick="applyManualWeather()" type="button">REFRESH / USE LIVE WEATHER</button></div>
 </div>
+<div id="WeatherCorrection" class="callout warn" role="status" hidden></div>
 <div class="small" id="manualWxStatus" style="margin-top:10px">Select LIVE or MANUAL, then use the update/toggle button to make that source controlling.</div>
 </div>
 <div class="grid" id="missionResultsStart">
@@ -2098,7 +2099,7 @@ The chart shows the <b>takeoff CG point</b>, the actual modeled <b>CG path as fu
 <div class="wx"><div class="small">Obstacle / NOTAM Screen</div><b id="autoObstacleReview">NOT CHECKED</b><div class="small" id="autoObstacleReviewNote">FAA NMS obstacle-related NOTAM screen; no separate pilot acknowledgement is required when the screen is clear and OEI climb data passes.</div></div>
 <div><label>Evaluate</label><button onclick="evaluateTakeoff()">Evaluate Takeoff</button></div>
 <div class="wx"><div class="small">Digitized Field-Source Ceiling</div><b id="toMax">—</b><div class="small">Structural MTOW 40,780 lb</div></div>
-<div class="wx"><div class="small">Takeoff Status</div><b id="toStatus">—</b></div>
+<div class="wx"><div class="small">Takeoff Status</div><b id="toStatus">—</b><div id="MissingWeatherAction" hidden><span class="small">Missing weather: enter verified values to continue.</span><button type="button" data-weather-station="dep" onclick="beginWeatherCorrection('dep','')">Enter departure weather</button><button type="button" data-weather-station="dest" onclick="beginWeatherCorrection('dest','')">Enter destination weather</button></div></div>
 </div>
 <table style="margin-top:10px">
 <tr><td>Limiting Factor</td><td id="toLimit">—</td></tr>
@@ -2663,6 +2664,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <div><label>Manual Weather Note</label><input id="f9ManualWxNote" placeholder="Optional source / remarks"/></div>
 <div><label>Update / Toggle</label><button id="f9ManualWxActionBtn" onclick="f9ApplyManualWeather()" type="button">REFRESH / USE LIVE WEATHER</button></div>
 </div>
+<div id="f9WeatherCorrection" class="callout warn" role="status" hidden></div>
 <div class="small" id="f9ManualWxStatus" style="margin-top:10px">Select LIVE or MANUAL, then use the update/toggle button to make that source controlling.</div>
 <!-- Operational gate state is retained for calculations but no longer changes the canonical Section 3 layout. -->
 <div aria-hidden="true" style="display:none">
@@ -2815,7 +2817,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <div class="canon-cell"><span class="small">VR = V2</span><b class="ok" id="f9CanonVR">—</b></div>
 <div class="canon-cell"><span class="small">2nd Segment</span><b id="f9CanonGrad">—</b></div>
 <div class="canon-cell"><span class="small">Runway Margin</span><b id="f9CanonToMargin">—</b></div>
-<div class="canon-cell"><span class="small">Takeoff Status</span><b id="f9CanonToStatus">—</b></div>
+<div class="canon-cell"><span class="small">Takeoff Status</span><b id="f9CanonToStatus">—</b><div id="f9MissingWeatherAction" hidden><span class="small">Missing weather: enter verified values to continue.</span><button type="button" data-weather-station="dep" onclick="beginWeatherCorrection('dep','f9')">Enter departure weather</button><button type="button" data-weather-station="dest" onclick="beginWeatherCorrection('dest','f9')">Enter destination weather</button></div></div>
 <div class="canon-cell"><span class="small">Aircraft</span><b>N699BG — Falcon 900B</b></div>
 </div></div>
 <div class="canonical-perf-block">
@@ -4454,21 +4456,22 @@ function f9UpdateManualWeatherStationLabels(){
  const a=$("f9ManualWxDepOption"),b=$("f9ManualWxDestOption");if(a)a.textContent=`Departure${dep?" — "+dep:""}`;if(b)b.textContent=`Destination${dest?" — "+dest:""}`;
 }
 function f9UpdateWeatherSourceBadges(){
+ updateWeatherCorrectionHelp();
  [["dep","f9DepWxSourceBadge","f9DepWxSourceTime"],["dest","f9DestWxSourceBadge","f9DestWxSourceTime"]].forEach(([which,bid,tid])=>{const w=weatherSourceState(which),b=$(bid),t=$(tid);if(!b)return;b.textContent=w.mode;b.className=w.mode==="LIVE"?"ok":w.mode==="MANUAL"?"warn":"bad";if(t)t.textContent=w.mode==="MANUAL"?(w.time?new Date(w.time).toLocaleString():"Pilot entry"):(w.mode==="LIVE"?(w.time?fmtUtc(w.time):"Reported weather"):(w.note||"No report"));});
 }
 function f9LoadManualWeatherForm(){
  f9UpdateManualWeatherStationLabels();const which=$("f9ManualWxTarget")?.value||"dep",p=wxPoint(which),st=manualWeather[which];
- if($("f9ManualWxMode"))$("f9ManualWxMode").value=st?.applied?"MANUAL":"LIVE";const m=p?.metar||{},saved=st?.manual_values||null;const val=(id,v)=>{const e=$(id);if(e)e.value=(v===null||v===undefined||v==="")?"":v};
- if(st?.applied&&saved){val("f9ManualWxOAT",saved.oat);val("f9ManualWxPA",saved.pa);val("f9ManualWxAlt",saved.alt);val("f9ManualWxDir",formatWindDirectionInput(saved.dir));val("f9ManualWxSpeed",saved.spd);val("f9ManualWxGust",saved.gust);val("f9ManualWxNote",st?.note||"");}
+ if($("f9ManualWxMode"))$("f9ManualWxMode").value=weatherSourceState(which).mode==="MANUAL"?"MANUAL":"LIVE";const m=p?.metar||{},saved=st?.manual_values||null;const val=(id,v)=>{const e=$(id);if(e)e.value=(v===null||v===undefined||v==="")?"":v};
+ if(weatherSourceState(which).mode==="MANUAL"&&saved){val("f9ManualWxOAT",saved.oat);val("f9ManualWxPA",saved.pa);val("f9ManualWxAlt",saved.alt);val("f9ManualWxDir",formatWindDirectionInput(saved.dir));val("f9ManualWxSpeed",saved.spd);val("f9ManualWxGust",saved.gust);val("f9ManualWxNote",st?.note||"");}
  else{val("f9ManualWxOAT",firstVal(m,["temp_c","temperature_c","temp","temperature"]));val("f9ManualWxPA",p?.pressure_altitude_ft);val("f9ManualWxAlt",p?.altimeter_inhg);const w=activeWindValues(m);val("f9ManualWxDir",formatWindDirectionInput(w.dir));val("f9ManualWxSpeed",w.spd);val("f9ManualWxGust",w.gust);val("f9ManualWxNote",st?.note||"");}
  f9ManualWeatherModeChanged();f9UpdateWeatherSourceBadges();
 }
 function f9UpdateManualWeatherActionButton(){const mode=$("f9ManualWxMode")?.value||"LIVE",b=$("f9ManualWxActionBtn");if(b)b.textContent=mode==="MANUAL"?"UPDATE MANUAL WEATHER":"REFRESH / USE LIVE WEATHER";}
 function f9ManualWeatherModeChanged(){
  const mode=$("f9ManualWxMode")?.value||"LIVE",which=$("f9ManualWxTarget")?.value||"dep",st=manualWeather[which],p=wxPoint(which);const ids=["f9ManualWxOAT","f9ManualWxPA","f9ManualWxAlt","f9ManualWxDir","f9ManualWxSpeed","f9ManualWxGust","f9ManualWxNote"];ids.forEach(id=>{if($(id))$(id).disabled=mode!=="MANUAL"});
- if(mode==="MANUAL"&&st?.manual_values){const v=st.manual_values,put=(id,x)=>{if($(id))$(id).value=x??""};put("f9ManualWxOAT",v.oat);put("f9ManualWxPA",v.pa);put("f9ManualWxAlt",v.alt);put("f9ManualWxDir",formatWindDirectionInput(v.dir));put("f9ManualWxSpeed",v.spd);put("f9ManualWxGust",v.gust);put("f9ManualWxNote",st.note||"");}
+ if(mode==="MANUAL"&&st?.applied&&st?.manual_values){const v=st.manual_values,put=(id,x)=>{if($(id))$(id).value=x??""};put("f9ManualWxOAT",v.oat);put("f9ManualWxPA",v.pa);put("f9ManualWxAlt",v.alt);put("f9ManualWxDir",formatWindDirectionInput(v.dir));put("f9ManualWxSpeed",v.spd);put("f9ManualWxGust",v.gust);put("f9ManualWxNote",st.note||"");}
  if(mode==="LIVE"&&p){const m=(st?.live?.metar)||p.metar||{},put=(id,x)=>{if($(id))$(id).value=x??""};put("f9ManualWxOAT",firstVal(m,["temp_c","temperature_c","temp","temperature"]));put("f9ManualWxPA",st?.live?.pressure_altitude_ft??p.pressure_altitude_ft??"");put("f9ManualWxAlt",st?.live?.altimeter_inhg??p.altimeter_inhg??"");const w=activeWindValues(m);put("f9ManualWxDir",formatWindDirectionInput(w.dir));put("f9ManualWxSpeed",w.spd);put("f9ManualWxGust",w.gust);}
- const stxt=$("f9ManualWxStatus");if(stxt)stxt.textContent=mode==="MANUAL"?"MANUAL selected. Enter or revise pilot weather, then press UPDATE MANUAL WEATHER.":"LIVE selected. Press REFRESH / USE LIVE WEATHER to restore the live feed and recalculate.";f9UpdateManualWeatherActionButton();
+ setWeatherEditorStatus("f9",which,mode);f9UpdateManualWeatherActionButton();
 }
 async function f9ApplyManualWeather(){
  const which=$("f9ManualWxTarget")?.value||"dep",mode=$("f9ManualWxMode")?.value||"LIVE";
@@ -4672,13 +4675,14 @@ let manualWeather={
 function wxPoint(which){return missionData?(which==="dep"?missionData.departure:missionData.destination):null}
 function weatherSourceState(which){
  const st=manualWeather[which],p=wxPoint(which);
- if(st?.applied&&st.mode==="MANUAL")return{mode:"MANUAL",time:st.entered_at,note:st.note||"Pilot-entered weather"};
+ if(p?.metar?.manual&&st?.applied&&st.mode==="MANUAL")return{mode:"MANUAL",time:st.entered_at,note:st.note||"Pilot-entered weather"};
  const m=p?.metar; const obs=firstVal(m||{},["obs_time","reportTime","obsTime","time"]);
  if(m)return{mode:"LIVE",time:obs||null,note:"Reported METAR"};
  return{mode:"UNAVAILABLE",time:null,note:"No weather report loaded"};
 }
 function formatWeatherSource(which){const w=weatherSourceState(which);if(w.mode==="MANUAL")return`MANUAL • ${w.time?new Date(w.time).toLocaleString():"pilot entry"}`;if(w.mode==="LIVE")return`LIVE${w.time?" • "+fmtUtc(w.time):""}`;return"UNAVAILABLE"}
 function updateWeatherSourceBadges(){
+ updateWeatherCorrectionHelp();
  [["dep","depWxSourceBadge","depWxSourceTime"],["dest","destWxSourceBadge","destWxSourceTime"]].forEach(([which,bid,tid])=>{const w=weatherSourceState(which),b=$(bid),t=$(tid);if(!b)return;b.textContent=w.mode;b.className=w.mode==="LIVE"?"ok":w.mode==="MANUAL"?"warn":"bad";if(t)t.textContent=w.mode==="MANUAL"?(w.time?new Date(w.time).toLocaleString():"Pilot entry"):(w.mode==="LIVE"?(w.time?fmtUtc(w.time):"Reported weather"):(w.note||"No report"));});
 }
 function parseWindFromRawMetar(m){
@@ -4729,12 +4733,42 @@ async function refreshToldOperationalData(){
  const depValue=$("depRunway")?.value||"",destValue=$("destRunway")?.value||"";
  try{await loadMission({preserveManualWeather:true,quiet:true});if(depValue&&$("depRunway")?.querySelector(`option[value="${CSS.escape(depValue)}"]`))$("depRunway").value=depValue;if(destValue&&$("destRunway")?.querySelector(`option[value="${CSS.escape(destValue)}"]`))$("destRunway").value=destValue;selectedRunwayChanged();await Promise.allSettled([refreshDepartureNotams(true),refreshNotams()]);recalculate();updateToldCard();syncToldRunwaySelectors();scheduleDraftSave();return true;}catch(e){alert(`Unable to refresh current TOLD data: ${e.message||e}`);return false;}
 }
+function setWeatherEditorStatus(prefix,which,selected){
+ const current=weatherSourceState(which).mode,el=$(prefix?"f9ManualWxStatus":"manualWxStatus");
+ if(el)el.textContent='Controlling source: '+current+'. '+(selected!==current?selected+' selected — not applied. ':'')+(selected==="MANUAL"?"Enter or revise verified weather, then press UPDATE MANUAL WEATHER.":"REFRESH / USE LIVE WEATHER retrieves the latest report; missing reported values remain missing.");
+}
+function weatherMissingFields(which){
+ const p=wxPoint(which);if(!p)return [];
+ const missing=[];if(weatherNumber(firstVal(p.metar||{},["temp_c","temperature_c","temp","temperature"]))===null)missing.push("temperature (OAT)");
+ if(weatherNumber(p.pressure_altitude_ft)===null)missing.push("pressure altitude");return missing;
+}
+function updateWeatherCorrectionHelp(){
+ for(const prefix of ["","f9"]){const action=$(prefix+"MissingWeatherAction");if(action){action.hidden=!["dep","dest"].some(which=>weatherMissingFields(which).length);action.querySelectorAll("[data-weather-station]").forEach(b=>b.hidden=!weatherMissingFields(b.dataset.weatherStation).length);}}
+ for(const prefix of ["","f9"]){
+  const box=$(prefix+"WeatherCorrection");if(!box)continue;
+  const missing=["dep","dest"].filter(which=>weatherMissingFields(which).length);
+  box.hidden=!missing.length;box.replaceChildren();
+  for(const which of missing){
+   const row=document.createElement("div"),text=document.createElement("p"),button=document.createElement("button");
+   const p=wxPoint(which),label=which==="dep"?"Departure":"Destination";
+   text.textContent=label+' '+p.icao+': missing '+weatherMissingFields(which).join(" and ")+'. '+(which==="dep"?"Takeoff":"Landing")+' performance needs these values. Obtain verified airport weather, then enter it manually.';
+   button.type="button";button.textContent='Enter '+(which==="dep"?"departure":"destination")+' weather';button.onclick=()=>beginWeatherCorrection(which,prefix);row.append(text,button);box.append(row);
+  }
+ }
+}
+function beginWeatherCorrection(which,prefix=""){
+ const f9=prefix==="f9",target=$(f9?"f9ManualWxTarget":"manualWxTarget"),mode=$(f9?"f9ManualWxMode":"manualWxMode");
+ if(!target||!mode)return;target.value=which;
+ if(f9)f9LoadManualWeatherForm();else loadManualWeatherForm();
+ mode.value="MANUAL";if(f9)f9ManualWeatherModeChanged();else manualWeatherModeChanged();
+ const input=$(f9?"f9ManualWxOAT":"manualWxOAT");input?.scrollIntoView({block:"center",behavior:"smooth"});input?.focus({preventScroll:true});
+}
 function loadManualWeatherForm(){
  const which=$("manualWxTarget")?.value||"dep",p=wxPoint(which),st=manualWeather[which];
- if($("manualWxMode"))$("manualWxMode").value=st?.applied?"MANUAL":"LIVE";
+ if($("manualWxMode"))$("manualWxMode").value=weatherSourceState(which).mode==="MANUAL"?"MANUAL":"LIVE";
  const m=p?.metar||{},saved=st?.manual_values||null;
  const val=(id,v)=>{const e=$(id);if(e)e.value=(v===null||v===undefined||v==="")?"":v};
- if(st?.applied&&saved){
+ if(weatherSourceState(which).mode==="MANUAL"&&saved){
    val("manualWxOAT",saved.oat);val("manualWxPA",saved.pa);val("manualWxAlt",saved.alt);val("manualWxDir",formatWindDirectionInput(saved.dir));val("manualWxSpeed",saved.spd);val("manualWxGust",saved.gust);val("manualWxNote",st?.note||"");
  }else{
    val("manualWxOAT",firstVal(m,["temp_c","temperature_c","temp","temperature"]));
@@ -4751,9 +4785,9 @@ function updateManualWeatherActionButton(){
 function manualWeatherModeChanged(){
  const mode=$("manualWxMode")?.value||"LIVE",which=$("manualWxTarget")?.value||"dep",st=manualWeather[which],p=wxPoint(which);
  const ids=["manualWxOAT","manualWxPA","manualWxAlt","manualWxDir","manualWxSpeed","manualWxGust","manualWxNote"];ids.forEach(id=>{if($(id))$(id).disabled=mode!=="MANUAL"});
- if(mode==="MANUAL"&&st?.manual_values){const v=st.manual_values;const put=(id,x)=>{if($(id))$(id).value=x??""};put("manualWxOAT",v.oat);put("manualWxPA",v.pa);put("manualWxAlt",v.alt);put("manualWxDir",formatWindDirectionInput(v.dir));put("manualWxSpeed",v.spd);put("manualWxGust",v.gust);put("manualWxNote",st.note||"");}
+ if(mode==="MANUAL"&&st?.applied&&st?.manual_values){const v=st.manual_values;const put=(id,x)=>{if($(id))$(id).value=x??""};put("manualWxOAT",v.oat);put("manualWxPA",v.pa);put("manualWxAlt",v.alt);put("manualWxDir",formatWindDirectionInput(v.dir));put("manualWxSpeed",v.spd);put("manualWxGust",v.gust);put("manualWxNote",st.note||"");}
  if(mode==="LIVE"&&p){const m=(st?.live?.metar)||p.metar||{};const put=(id,x)=>{if($(id))$(id).value=x??""};put("manualWxOAT",firstVal(m,["temp_c","temperature_c","temp","temperature"]));put("manualWxPA",st?.live?.pressure_altitude_ft??p.pressure_altitude_ft??"");put("manualWxAlt",st?.live?.altimeter_inhg??p.altimeter_inhg??"");const w=activeWindValues(m);put("manualWxDir",formatWindDirectionInput(w.dir));put("manualWxSpeed",w.spd);put("manualWxGust",w.gust);}
- const stxt=$("manualWxStatus");if(stxt)stxt.textContent=mode==="MANUAL"?"MANUAL selected. Enter or revise pilot weather, then press UPDATE MANUAL WEATHER.":"LIVE selected. Press REFRESH / USE LIVE WEATHER to restore the live feed and recalculate.";
+ setWeatherEditorStatus("",which,mode);
  updateManualWeatherActionButton();
 }
 async function applyManualWeather(){
@@ -6273,11 +6307,16 @@ function deleteSelectedFlightPlans(){
 }
 
 
+function draftAirportNames(record){
+ const data=record.state?.offline_mission_package?.data;
+ const name=(key,code)=>{const point=data?.[key];return point&&cleanICAO(point.icao||point.airport?.ident)===cleanICAO(code)&&airportName(point)!==code?airportName(point):"Name not saved"};
+ return '<div class="small">'+esc(name("departure",record.dep))+' → '+esc(name("destination",record.dest))+' • saved airport names</div>';
+}
 function renderDrafts(){
  const list=$("draftList");if(!list)return;
  const arr=getMissionDrafts();
  if(!arr.length){list.innerHTML='<div class="callout small">No drafts. Start a New Trip and FlightOps will auto-save it here.</div>';return}
- list.innerHTML=arr.map((m,i)=>{const dt=m.updated_at?new Date(m.updated_at).toLocaleString():"—",td=tripDateDisplay(m.trip_date||m.state?.trip_date||m.started_at||new Date());return `<div class="archive-item"><div class="archive-head"><div><div class="archive-route"><span class="trip-number">${esc(m.trip_number||"UNNUMBERED")}</span> • ${esc(m.dep||"—")} → ${esc(m.dest||"—")}</div><div class="archive-meta">Trip ${td} • Draft • Leg ${esc(m.leg_number||1)} • updated ${dt} • ${esc(aircraftDisplayLabel(m.aircraft||"N33AP",m.registration||m.state?.registration))}${m.note?" • "+esc(m.note):""}</div></div><div class="status warn">DRAFT</div></div>${planSyncStatusMarkup(m)}<div class="archive-actions"><button type="button" class="primary-open" onclick="openDraftFlightPlan(${i})">Resume Draft</button><button type="button" onclick="shareEditableDraft(${i})">Share Editable</button><button type="button" class="archive-delete" onclick="deleteDraftFlightPlan(${i})">Delete Draft</button></div></div>`}).join("");
+ list.innerHTML=arr.map((m,i)=>{const dt=m.updated_at?new Date(m.updated_at).toLocaleString():"—",td=tripDateDisplay(m.trip_date||m.state?.trip_date||m.started_at||new Date());return `<div class="archive-item"><div class="archive-head"><div><div class="archive-route"><span class="trip-number">${esc(m.trip_number||"UNNUMBERED")}</span> • ${esc(m.dep||"—")} → ${esc(m.dest||"—")}</div><div class="archive-meta">Trip ${td} • Draft • Leg ${esc(m.leg_number||1)} • updated ${dt} • ${esc(aircraftDisplayLabel(m.aircraft||"N33AP",m.registration||m.state?.registration))}${m.note?" • "+esc(m.note):""}</div></div><div class="status warn">DRAFT</div></div>${draftAirportNames(m)}${planSyncStatusMarkup(m)}<div class="archive-actions"><button type="button" class="primary-open" onclick="openDraftFlightPlan(${i})">Resume Draft</button><button type="button" onclick="shareEditableDraft(${i})">Share Editable</button><button type="button" class="archive-delete" onclick="deleteDraftFlightPlan(${i})">Delete Draft</button></div></div>`}).join("");
 }
 async function openDraftFlightPlan(i){
  const arr=getMissionDrafts(),m=arr[i];if(!m)return;
@@ -6287,7 +6326,8 @@ async function openDraftFlightPlan(i){
  await restoreArchivedFlightPlan(m,i,{fromDraft:true});
  if(m.id&&window.currentMissionMeta?.id!==m.id)return;
  const s=m.state||{};
- if(s.manual_weather)manualWeather=JSON.parse(JSON.stringify(s.manual_weather));
+ // Fresh mission weather is controlling after reopen; do not restore stale source labels.
+ loadManualWeatherForm();
  // v5.25.86 — reopening a draft restores fuel quantities but NEVER a prior pilot verification.
  // The aircraft fuel state may have changed since the draft was saved, so both fuel-related confirmations must be deliberate again.
  if($("fobVerified"))$("fobVerified").checked=false;
@@ -6540,6 +6580,7 @@ function setToldVspeed(id,value){
  el.classList.toggle("valid",/^\s*\d+(?:\.\d+)?\s*kt\s*$/i.test(text));
 }
 function updateToldCard(){
+ window.KUSAAirportNames?.refresh();
  const c=latestCalc||{};
  const depCode=$("dep").value.toUpperCase().trim()||"—",destCode=$("dest").value.toUpperCase().trim()||"—";
  const dr=selectedRunwayObj("dep"),lr=selectedRunwayObj("dest");
@@ -7440,12 +7481,13 @@ function firstVal(o,ks){for(const k of ks){if(o&&o[k]!=null&&o[k]!=="")return o[
 function windTextObj(o){const dir=firstVal(o,["wind_dir","wdir","windDir","wind_direction"]);const spd=Number(firstVal(o,["wind_kt","wspd","windSpeed","wind_speed_kt"]));const gust=Number(firstVal(o,["wind_gust_kt","wgst","windGust","wind_gust"]));if(!Number.isFinite(spd)||spd===0)return"Wind calm";const d=dir!=null?formatWindDirection(dir):"VRB";return`Wind ${d} at ${Math.round(spd)} kt${Number.isFinite(gust)&&gust>0?`, gusting ${Math.round(gust)} kt`:""}`}
 function visibilityText(v){if(v==null||v==="")return"Visibility not reported";const n=Number(v);return Number.isFinite(n)?`Visibility ${n} statute mile${n===1?"":"s"}`:`Visibility ${v}`}
 function cloudText(c){if(!Array.isArray(c)||!c.length)return"Clouds not reported";const n={SKC:"clear",CLR:"clear",FEW:"few",SCT:"scattered",BKN:"broken",OVC:"overcast",VV:"vertical visibility"};return c.map(x=>{const cov=firstVal(x,["cover","coverage","skyCover","amount"])||"";const base=firstVal(x,["base","base_ft_agl","baseFtAgl","altitude"]);const label=n[String(cov).toUpperCase()]||String(cov).toLowerCase();return base!=null?`${label} at ${Number(base).toLocaleString()} ft AGL`:label}).join(", ")}
-function formatMetarDecoded(m,altInHg){if(!m)return'<span class="warn">METAR unavailable</span>';const obs=firstVal(m,["obs_time","reportTime","obsTime","time"]);const cat=firstVal(m,["flight_category","fltCat","category"])||"METAR";const vis=firstVal(m,["visibility_sm","visib","visibility"]);const wx=firstVal(m,["wx","wxString","weather"]);const t=Number(firstVal(m,["temp_c","temp","temperature"]));const d=Number(firstVal(m,["dewpoint_c","dewp","dewpoint"]));const clouds=firstVal(m,["clouds","sky"])||[];const alt=altInHg??firstVal(m,["altimeter_inhg","altimeter"]);const lines=[];lines.push(`<div class="decoded-line"><b>${cat}</b> • observed ${fmtUtc(obs)}</div>`);lines.push(`<div class="decoded-line">${windTextObj(m)}</div>`);lines.push(`<div class="decoded-line">${visibilityText(vis)}</div>`);if(wx)lines.push(`<div class="decoded-line">Weather: ${wx}</div>`);lines.push(`<div class="decoded-line">${cloudText(clouds)}</div>`);if(Number.isFinite(t)||Number.isFinite(d))lines.push(`<div class="decoded-line">Temperature ${Number.isFinite(t)?t+"°C":"—"} • Dew point ${Number.isFinite(d)?d+"°C":"—"}</div>`);if(alt!=null&&Number.isFinite(Number(alt)))lines.push(`<div class="decoded-line">Altimeter ${Number(alt).toFixed(2)} inHg</div>`);return lines.join("")}
+function formatMetarDecoded(m,altInHg){if(!m)return'<span class="warn">METAR unavailable</span>';const obs=firstVal(m,["obs_time","reportTime","obsTime","time"]);const cat=m.manual?"MANUAL / PILOT ENTRY":firstVal(m,["flight_category","fltCat","category"])||"METAR";const vis=firstVal(m,["visibility_sm","visib","visibility"]);const wx=firstVal(m,["wx","wxString","weather"]);const t=weatherNumber(firstVal(m,["temp_c","temp","temperature"]));const d=weatherNumber(firstVal(m,["dewpoint_c","dewp","dewpoint"]));const clouds=firstVal(m,["clouds","sky"])||[];const alt=altInHg??firstVal(m,["altimeter_inhg","altimeter"]);const lines=[];lines.push(`<div class="decoded-line"><b>${cat}</b> • observed ${fmtUtc(obs)}</div>`);lines.push(`<div class="decoded-line">${windTextObj(m)}</div>`);lines.push(`<div class="decoded-line">${visibilityText(vis)}</div>`);if(wx)lines.push(`<div class="decoded-line">Weather: ${wx}</div>`);lines.push(`<div class="decoded-line">${cloudText(clouds)}</div>`);lines.push(`<div class="decoded-line">Temperature ${Number.isFinite(t)?t+"°C":"NOT REPORTED"} • Dew point ${Number.isFinite(d)?d+"°C":"NOT REPORTED"}</div>`);if(alt!=null&&Number.isFinite(Number(alt)))lines.push(`<div class="decoded-line">Altimeter ${Number(alt).toFixed(2)} inHg</div>`);return lines.join("")}
 function formatTafDecoded(t){if(!t)return'<span class="warn">TAF unavailable</span>';const issued=firstVal(t,["issue_time","issueTime","issue_time_utc","reportTime"]);const vf=firstVal(t,["valid_from","validTimeFrom","fcstTimeFrom","startTime"]);const vt=firstVal(t,["valid_to","validTimeTo","fcstTimeTo","endTime"]);let out=issued?`<div class="decoded-line"><b>Issued</b> ${fmtUtc(issued)}</div>`:"";out+=`<div class="decoded-line"><b>Valid</b> ${fmtUtc(vf)} to ${fmtUtc(vt)}</div>`;const fc=firstVal(t,["forecast","forecasts","fcsts","periods"]);if(!Array.isArray(fc)||!fc.length)return out+'<div class="decoded-line">Forecast periods unavailable from decoded feed; raw TAF retained below.</div>';out+=fc.map(f=>{const from=firstVal(f,["timeFrom","validTimeFrom","valid_from","fcstTimeFrom","startTime"]);const to=firstVal(f,["timeTo","validTimeTo","valid_to","fcstTimeTo","endTime"]);const ch=firstVal(f,["changeIndicator","change_indicator","fcstChange","change"])||"Forecast";const vis=firstVal(f,["visib","visibility","visibility_sm"]);const wx=firstVal(f,["wxString","wx","weather"]);const clouds=firstVal(f,["clouds","sky"])||[];const bits=[windTextObj(f),visibilityText(vis)];if(wx)bits.push(`Weather: ${wx}`);bits.push(cloudText(clouds));return`<div class="decoded-period"><b>${ch}</b> • ${fmtUtc(from)} to ${fmtUtc(to)}<br>${bits.join(" • ")}</div>`}).join("");return out}
 
 
 
 function populatePoint(prefix,x){
+ window.KUSAAirportNames?.remember(x);
  const elevation=weatherNumber((x.airport||{}).elevation_ft??(x.airport||{}).elev??(x.airport||{}).elevation);
  $(prefix+"Airport").textContent=`${airportName(x)} • ${elevation===null?"—":Math.round(elevation).toLocaleString()} ft`;
  $(prefix+"PA").textContent=esc(x.pressure_altitude_ft)+" ft";
@@ -8147,7 +8189,7 @@ function updateDepartureRunwayAssessment(){
  else if(a.state==="CLOSED"){gate.textContent="NO-GO";note.textContent=`Selected runway ${r.runway_id} is CLOSED.`;box.className="runway-gate bad";}
  else if(Number.isFinite(bfl)&&bfl>a.usable){gate.textContent="NO-GO";note.textContent=`BFL exceeds usable runway by ${Math.round(bfl-a.usable).toLocaleString()} ft.`;box.className="runway-gate bad";}
  else if(departureNotams.status==="CHECKED"&&missionNotamAssessmentSatisfied("dep")){const margin=Number.isFinite(bfl)?Math.round(a.usable-bfl).toLocaleString():"—";gate.textContent="PASS";note.textContent=`FAA NMS checked • RWY ${r.runway_id} ${a.state} • usable ${Math.round(a.usable).toLocaleString()} ft${margin!=="—"?` • margin ${margin} ft`:""}`;box.className="runway-gate ok";}
- else{gate.textContent="NOTAM REVIEW REQUIRED";note.textContent="Runway data loaded; FAA NMS departure review is not complete.";box.className="runway-gate warn";}
+ else{gate.textContent=departureNotams.status==="CHECKED"?"PILOT NOTAM REVIEW REQUIRED":departureNotams.status==="CHECKING"?"CHECKING NOTAMS":departureNotams.status==="UNAVAILABLE"?"NOTAM DATA UNAVAILABLE":"NOTAM CHECK REQUIRED";note.textContent=departureNotams.status==="CHECKED"?"FAA NMS notices loaded. Review the notices below, then select Record my NOTAM review. Any obstacle exception is a separate pilot assessment.":departureNotams.status==="CHECKING"?"Retrieving departure NOTAMs…":departureNotams.status==="UNAVAILABLE"?"Departure NOTAM retrieval failed. Select Refresh / Evaluate NOTAMs to retry; pilot review cannot replace missing data.":"Departure NOTAMs have not been retrieved. Select Refresh / Evaluate NOTAMs.";box.className="runway-gate warn";}
 }
 function escapeNotamText(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 async function requestAirportNotams(airport){
@@ -8313,8 +8355,8 @@ function updateLandingRunwayAssessment(){
      note.textContent=`Runway length + NOTAM check pass • Margin ${margin} ft • ${a.state}`;
      box.className="runway-gate ok";
    }else{
-     gate.textContent="NOTAM REVIEW REQUIRED";
-     note.textContent=`Runway length passes by ${margin} ft, but the FAA NMS review is unavailable or incomplete.`;
+     gate.textContent=currentNotams.status==="CHECKED"?"PILOT NOTAM REVIEW REQUIRED":currentNotams.status==="CHECKING"?"CHECKING NOTAMS":currentNotams.status==="UNAVAILABLE"?"NOTAM DATA UNAVAILABLE":"NOTAM CHECK REQUIRED";
+     note.textContent=currentNotams.status==="CHECKED"?`Runway length passes by ${margin} ft. FAA NMS notices loaded; review them below, then select Record my NOTAM review.`:currentNotams.status==="CHECKING"?`Runway length passes by ${margin} ft. Retrieving destination NOTAMs…`:`Runway length passes by ${margin} ft. ${currentNotams.status==="UNAVAILABLE"?"Destination NOTAM retrieval failed":"Destination NOTAMs have not been retrieved"}. Select Refresh / Evaluate NOTAMs.`;
      box.className="runway-gate warn";
    }
  }
@@ -8772,7 +8814,7 @@ function refreshMenuCounts(){
  requestAnimationFrame(()=>{updateHomeDraftCount();updateHomeArchiveCount()});
  setTimeout(()=>{updateHomeDraftCount();updateHomeArchiveCount()},150);
 }
-const APP_UPDATE_BUILD="5.26.38";
+const APP_UPDATE_BUILD="5.26.39";
 function setAppUpdateNotice(serverBuild,browserBuild=APP_UPDATE_BUILD){
  const notice=$("appUpdateNotice"),message=$("appUpdateMessage"),title=$("appUpdateTitle");
  if(!notice||!/^\d+\.\d+\.\d+$/.test(String(serverBuild||"")))return;
@@ -8803,7 +8845,7 @@ async function updateFlightOpsApp(){
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAppVersion()});
 async function startupCheck(manual=false){
- const expected="5.26.38",bs=$("startupBuildStatus"),bn=$("startupBuildNote"),ps=$("startupPerfStatus"),pn=$("startupPerfNote"),rs=$("startupRunwayStatus"),rn=$("startupRunwayNote"),ls=$("startupLiveStatus"),ln=$("startupLiveNote"),notice=$("startupDataNotice"),btn=$("refreshDataStatusBtn");
+ const expected="5.26.39",bs=$("startupBuildStatus"),bn=$("startupBuildNote"),ps=$("startupPerfStatus"),pn=$("startupPerfNote"),rs=$("startupRunwayStatus"),rn=$("startupRunwayNote"),ls=$("startupLiveStatus"),ln=$("startupLiveNote"),notice=$("startupDataNotice"),btn=$("refreshDataStatusBtn");
  if(btn)btn.disabled=true;
  if(bs){bs.textContent="CHECKING";bs.className="warn"} if(bn)bn.textContent="Verifying app/server build…";
  if(ps){ps.textContent="CHECKING";ps.className="warn"} if(pn)pn.textContent="Verifying N33AP + Falcon 900B performance + N699BG W&B datasets…";
@@ -9066,7 +9108,7 @@ initializeMenuLanding();
 window.addEventListener("DOMContentLoaded",()=>{
   try{updateHomeDraftCount();updateHomeArchiveCount();configureNumericKeypads();classifyOperationalGates(document);}catch(e){console.warn("Menu initialization failed",e)}
 });
-// v5.26.38: ordinary launches start on Menu; browser/pull-down reloads restore the active mission/view in place.
+// v5.26.39: ordinary launches start on Menu; browser/pull-down reloads restore the active mission/view in place.
 window.addEventListener("load",()=>{
  if(new URLSearchParams(location.search).has('foreflightMission')){restoringRefreshContext=false;return;}
  if(openSharedContentFromHash()){restoringRefreshContext=false;return;}
@@ -9077,7 +9119,7 @@ document.addEventListener("input",e=>{if(window.currentMissionMeta&&!window.curr
 document.addEventListener("change",e=>{if(window.currentMissionMeta&&!window.currentMissionMeta.completed&&(e.target.closest("#opsView")||e.target.closest("#f900bmissionView")||e.target.closest("#f900bView")))scheduleDraftSave()});
 window.addEventListener("beforeunload",()=>persistRefreshContext({saveDraft:true}));
 
-/* v5.26.38 — in-app pull-to-refresh for iPhone/iPad/PWA.
+/* v5.26.39 — in-app pull-to-refresh for iPhone/iPad/PWA.
    Refreshes the active mission's live operational data instead of relying on
    browser chrome pull-to-reload, which is unavailable in some standalone/PWA contexts. */
 (function installPullToRefresh(){
@@ -9156,7 +9198,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&$("opsVie
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
-      await navigator.serviceWorker.register("/sw.js?v=5.26.38",{scope:"/"});
+      await navigator.serviceWorker.register("/sw.js?v=5.26.39",{scope:"/"});
     } catch(e) { console.warn("FlightOps service worker registration failed",e); }
   });
 }
@@ -9243,7 +9285,7 @@ function f9RenderCanonicalParityFields(){
 try{installF50PilotReviewPanel();}catch(e){}
 </script>
 <script src="/numeric-entry.js"></script>
-<script>(function(){async function post(m){if(!('serviceWorker' in navigator))return;try{const r=await navigator.serviceWorker.ready,t=navigator.serviceWorker.controller||r.active||r.waiting;if(t)t.postMessage(m)}catch{}}window.kusaSyncOfflineGrant=async function(){let g=null;try{g=JSON.parse(localStorage.getItem('kusa_offline_grant')||'null')}catch{}if(g)await post({type:'KUSA_OFFLINE_GRANT',grant:{token:g.token,expires_at:g.expires_at,device_id:g.device_id,device_key:g.device_key,public_key:g.public_key,build:g.build||'5.26.38'}})};function banner(){const b=document.getElementById('secureOfflineBanner');if(b)b.style.display=navigator.onLine?'none':'block'}window.addEventListener('online',()=>{banner();kusaSyncOfflineGrant()});window.addEventListener('offline',banner);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>kusaSyncOfflineGrant()).catch(()=>{});banner()})();</script>
+<script>(function(){async function post(m){if(!('serviceWorker' in navigator))return;try{const r=await navigator.serviceWorker.ready,t=navigator.serviceWorker.controller||r.active||r.waiting;if(t)t.postMessage(m)}catch{}}window.kusaSyncOfflineGrant=async function(){let g=null;try{g=JSON.parse(localStorage.getItem('kusa_offline_grant')||'null')}catch{}if(g)await post({type:'KUSA_OFFLINE_GRANT',grant:{token:g.token,expires_at:g.expires_at,device_id:g.device_id,device_key:g.device_key,public_key:g.public_key,build:g.build||'5.26.39'}})};function banner(){const b=document.getElementById('secureOfflineBanner');if(b)b.style.display=navigator.onLine?'none':'block'}window.addEventListener('online',()=>{banner();kusaSyncOfflineGrant()});window.addEventListener('offline',banner);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>kusaSyncOfflineGrant()).catch(()=>{});banner()})();</script>
 <script>setTimeout(()=>{updateCloudSyncStatus();if(navigator.onLine)flushMissionSyncQueue()},900);</script>
-<script src="/foreflight-open.js" defer></script></body></html>
+<script src="/foreflight-open.js" defer></script><script src="/airport-names.js" defer></script></body></html>
 
