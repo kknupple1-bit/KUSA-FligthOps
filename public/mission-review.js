@@ -20,7 +20,23 @@ function syncMissionNotamGate(id,which){
  document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
   note.className='small '+(error?'bad':review&&!closed&&!unresolved?'ok':'warn');
   note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':previousReviewNotice(kind)+'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
+  appendTripDateReviewAction(note);
  });
+}
+function appendTripDateReviewAction(note){
+ const pending=typeof pendingTripDateChange==='function'&&pendingTripDateChange();
+ let help=note.nextElementSibling?.classList.contains('trip-date-review-help')?note.nextElementSibling:null;
+ if(!pending){if(help)help.hidden=true;return;}
+ // Keep the action outside the frequently refreshed status text so a screen
+ // update cannot replace the button between touch-down and activation.
+ if(!help){
+  help=document.createElement('div');help.className='trip-date-review-help small warn';
+  const text=document.createElement('p');text.textContent='An unsaved trip date is blocking reviews. In Mission Setup, Apply Date saves your edit; Cancel keeps the saved date. Then return here and record your review.';
+  const button=document.createElement('button');button.type='button';button.textContent='Go to trip date';
+  button.addEventListener('click',()=>{const f9=window.currentMissionMeta?.aircraft==='F900B';missionAttentionNavigate(f9?'f9MissionSetupSection':'missionSetupSection',f9?'f9mTripDate':'activeTripDate',f9?'F900B':'N33AP');});
+  help.append(text,button);note.after(help);
+ }
+ help.hidden=false;
 }
 // Conservative automatic screening is separate from an individual pilot signoff.
 // Unknown notices, obstacles, selected-runway issues and all restrictions remain exceptions.
@@ -92,7 +108,7 @@ async function recordIndividualSignoff(kind,outcome,context){
  return body.mission;
 }
 async function syncMissionBeforeReview(){
- if(typeof pendingTripDateChange==='function'&&pendingTripDateChange())throw new Error('Apply or cancel your trip date edit before recording review.');
+ if(typeof pendingTripDateChange==='function'&&pendingTripDateChange())throw new Error('Your trip date has an unsaved edit. In Mission Setup, Apply Date saves the edit; Cancel keeps the saved date. Then record your review again.');
  const missionId=window.currentMissionMeta?.id;if(!missionId)throw new Error('Open a saved mission before recording review.');
  saveCurrentDraft();
  for(let pass=0;pass<3;pass++){
@@ -151,6 +167,7 @@ function syncObstacleReviewFeedback(){
  if(!saving)control.value=review?(review.outcome==='conflict'?'false':'true'):(control.value==='false'?'false':'');
  control.disabled=saving;note.className='small '+(error||review?.outcome==='conflict'?'bad':review?'ok':'warn');
  note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
+ appendTripDateReviewAction(note);
 }
 async function retryDepartureNotamReview(){
  const button=$('retryDepartureNotamReview');if(button){button.disabled=true;button.textContent='Checking departure NOTAMs…';}

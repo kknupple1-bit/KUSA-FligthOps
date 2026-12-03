@@ -48,7 +48,13 @@ const root=path.resolve(__dirname,'..');
    await page.locator('#'+id).fill('');await page.locator('#'+id).press('Tab');
    assert.equal(dialogs.length,0,'partial date never opens an alert');
    assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'editing does not change applied trip date');
-   assert.match(await page.evaluate(async()=>{try{await syncMissionBeforeReview();return '';}catch(e){return e.message;}}),/Apply or cancel your trip date edit/);
+   assert.match(await page.evaluate(async()=>{try{await syncMissionBeforeReview();return '';}catch(e){return e.message;}}),/Your trip date has an unsaved edit/);
+   await page.evaluate(()=>refreshMissionReviewDisplays());
+   const prefix=id==='activeTripDate'?'f50':'f9';
+   await page.evaluate(prefix=>openMissionGateReview(prefix,'dep'),prefix);
+   const guide=page.locator('#'+prefix+'Review_dep .trip-date-review-help button');
+   await guide.click();await page.waitForFunction(id=>document.activeElement?.id===id,id);
+   assert.match(await page.locator('#'+id+'Note').innerText(),/pilot reviews are paused/);
    await page.locator('#'+id+'Apply').click();
    assert.match(await page.locator('#'+id+'Note').innerText(),/complete, valid trip date/);
    assert.equal(await page.evaluate(()=>currentTripDate()),original.date,'invalid apply preserves the saved date');
@@ -67,6 +73,8 @@ const root=path.resolve(__dirname,'..');
    await page.locator('#'+id+'Apply').click();assert.equal(await page.evaluate(()=>currentTripNumber()),applied,'repeated Apply does not allocate another trip number');
    await page.locator('#'+id).fill(original.date);await page.locator('#'+id+'Apply').click();
    assert.equal(await page.evaluate(()=>pendingTripDateChange()),false);assert.equal(dialogs.length,0);
+   await page.evaluate(id=>{tripDateEditPending(id);},id);
+   assert.equal(await page.evaluate(()=>pendingTripDateChange()),false,'unchanged native date events do not block reviews');
   }
   // A previous mission's overrides must never seed a new mission.
   await page.evaluate(()=>{$('captWt').value=230;$('foWt').value=220;$('taxiFuel').value=500;resetMissionForNewTrip();});
@@ -334,7 +342,7 @@ const root=path.resolve(__dirname,'..');
   assert.equal(connectionDb.prepare('SELECT token_hash FROM foreflight_connections WHERE id=?').get(pairing.connection.id).token_hash,originalHash);connectionDb.close();
   for(const [tail,fob]of [['N33AP',8000],['N699BG',15000]]){
    const mobile=tail==='N33AP';
-   const incoming=await context.request.post(base+'/api/foreflight/upload',{headers:{'Content-Type':'application/pdf','X-FlightOps-Upload-Key':pairing.upload_key},data:pdf(mobile?mobilePlan(tail):plan(tail).replace('9,000 lbs',fob+' lbs'))});
+   const incoming=await context.request.post(base+'/api/foreflight/upload',{headers:{'Content-Type':'application/pdf','X-FlightOps-Upload-Key':pairing.upload_key},data:pdf((mobile?mobilePlan(tail):plan(tail).replace('9,000 lbs',fob+' lbs'))+'\nICAO FLIGHT PLAN\nSUPPLEMENTARY INFORMATION\n19 ENDURANCE\nPERSONS ON BOARD\nP / 007 R / U V E\nSURVIVAL EQUIPMENT')});
    assert.equal(incoming.status(),201);const link=await incoming.json();
    await page.goto(link.open_url);
    await page.getByRole('button',{name:'Create trip and open FlightOps',exact:true}).waitFor({state:'visible'});
@@ -346,7 +354,7 @@ const root=path.resolve(__dirname,'..');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'incoming review has no horizontal overflow');
    }
    await page.setViewportSize({width:834,height:1194});
-   await page.locator('#reviewed').check();
+   assert.equal(await page.locator('#passenger_count').inputValue(),'5');await page.locator('#passengers_reviewed').check();await page.locator('#reviewed').check();
    const creating=page.waitForResponse(r=>r.url().includes('/api/foreflight/imports/')&&r.url().endsWith('/create')&&r.request().method()==='POST');
    await page.getByRole('button',{name:'Create trip and open FlightOps',exact:true}).click();
    const created=await (await creating).json();
@@ -354,6 +362,7 @@ const root=path.resolve(__dirname,'..');
    assert.equal(await page.evaluate(()=>window.currentMissionMeta.aircraft),tail==='N699BG'?'F900B':'N33AP');
    if(tail==='N33AP')assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);
    else assert.deepEqual(await page.evaluate(()=>['f9mCaptainWt','f9mFOWt','f9mTaxiFuel'].map(id=>Number($(id).value))),[170,170,200]);
+   assert.equal(await page.evaluate(()=>Number($(window.currentMissionMeta.aircraft==='F900B'?'f9mPaxCount':'paxRequested').value)),5,'confirmed count transfers to full trip');
    assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'import never inherits pilot acknowledgment');
    if(mobile){assert.equal(await page.evaluate(()=>Number($('missionFuel').value)),2500,'airborne trip burn excludes the separate taxi burn');assert.equal(await page.evaluate(()=>Number($('fuel').value)),8000,'planned ramp FOB migrates into the full trip');assert.equal(await page.evaluate(()=>captureCurrentPlanState().fob_verified),false,'importing planned fuel is not actual FOB verification');}
    await page.waitForLoadState('networkidle');

@@ -14,11 +14,12 @@ const assets={'/foreflight.html':'text/html','/foreflight.css':'text/css','/nume
    await context.route('**/*',route=>{
     const url=new URL(route.request().url());methods.push(route.request().method());
     if(assets[url.pathname])return route.fulfill({status:200,contentType:assets[url.pathname],body:fs.readFileSync(path.join(root,'public',url.pathname.slice(1)))});
-    if(url.pathname==='/api/foreflight/imports/test')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,import:{id:'test',pages:4,created_at:'2026-11-17T12:00:00Z',...extractPlan(mobilePlan('N33AP'))},aircraft:[{id:'test-aircraft',registration:'N33AP',model:'FA50'}]})});
+    if(url.pathname==='/api/foreflight/imports/test')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({ok:true,import:{id:'test',pages:4,created_at:'2026-11-17T12:00:00Z',...extractPlan(mobilePlan('N33AP')+'\nSUPPLEMENTARY INFORMATION\n19 ENDURANCE\nPERSONS ON BOARD\nP / 0 0 7 ⇒ R / U V E\nSURVIVAL EQUIPMENT')},aircraft:[{id:'test-aircraft',registration:'N33AP',model:'FA50'}]})});
     return route.abort();
    });
    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://flightops.invalid/foreflight.html?import=test');await page.locator('#fob_lb').waitFor({state:'visible'});
+   assert.equal(await page.locator('#passenger_count').inputValue(),'5');assert.equal(await page.locator('#passengers_reviewed').isChecked(),false);assert.match(await page.locator('#passengerProposal').innerText(),/7 total people on board/);
    assert.equal(await page.locator('#fob_lb').inputValue(),'8000');assert.equal(await page.locator('#reviewed').isChecked(),false);
    for(const width of widths){
     await page.setViewportSize({width,height:1194});await page.locator('#date').scrollIntoViewIfNeeded();
@@ -45,6 +46,10 @@ const assets={'/foreflight.html':'text/html','/foreflight.css':'text/css','/nume
     await key('9').tap();assert.equal(await input.inputValue(),original,'no premature commit');await key('cancel').tap();assert.equal(await input.inputValue(),original);
     await input.tap();for(const digit of value)await key(digit).tap();await key('done').tap();assert.equal(await input.inputValue(),value);assert(!(await dialog.isVisible()));
    }
+   await page.locator('#passengers_reviewed').check();
+   await page.locator('#passenger_count').tap();assert(await key('.').isDisabled());
+   await key('4').tap();await key('done').tap();assert.equal(await page.locator('#passenger_count').inputValue(),'4');assert.equal(await page.locator('#passengers_reviewed').isChecked(),false,'editing passenger count clears confirmation');
+   await page.locator('#passenger_count').tap();await key('1').tap();await key('0').tap();await key('done').tap();assert(await dialog.isVisible(),'aircraft passenger capacity enforced');await key('cancel').tap();
    const fob=page.locator('#fob_lb');await fob.tap();await key('clear').tap();await key('done').tap();assert(await dialog.isVisible());
    await key('0').tap();await key('done').tap();assert(await dialog.isVisible());assert((await dialog.locator('.pad-error').innerText()).includes('1'));await key('cancel').tap();
    await fob.tap();await key('keyboard').tap();assert.equal(await fob.getAttribute('inputmode'),'decimal');await fob.fill('8100');await page.locator('#departure').tap();assert.equal(await fob.getAttribute('inputmode'),'none');

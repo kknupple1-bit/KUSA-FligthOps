@@ -56,6 +56,18 @@ test('parser only proposes explicit unambiguous fields and pounds',()=>{
  const message=extractPlan('ForeFlight\n(FPL-N33AP-IG-FA50/M-SDE2E3FGHIRWY/LB1-KDTO1530-N0400F350 DCT-KBPT0130 KIAH-DOF/261117)');
  assert.equal(message.fields.departure,'KDTO');assert.equal(message.fields.destination,'KBPT');assert.equal(message.fields.alternate,'KIAH');
 });
+const peopleForm=(count='0 0 7')=>`\nICAO FLIGHT PLAN\nSUPPLEMENTARY INFORMATION (NOT TO BE TRANSMITTED IN FPL MESSAGES)\n19 ENDURANCE\nHR MIN PERSONS ON BOARD UHF VHF ELT\n─ E / 0 5 5 0 ⇒ P / ${count} ⇒R / U V E\nSURVIVAL EQUIPMENT`;
+test('ICAO total people proposes passengers excluding two crew; ambiguous counts stay empty',()=>{
+ const p=extractPlan(plan('N33AP')+peopleForm());
+ assert.equal(p.fields.persons_on_board,7);assert.equal(p.fields.passenger_count,5);
+ assert.equal(extractPlan(plan('N33AP')+peopleForm('002')).fields.passenger_count,0);
+ for(const count of ['TBN','001','000','999'])assert.equal(extractPlan(plan('N33AP')+peopleForm(count)).fields.passenger_count,null);
+ assert.equal(extractPlan(plan('N33AP')+'\nPERSONS ON BOARD P/007').fields.passenger_count,null,'unscoped tokens are ignored');
+ assert.equal(extractPlan(plan('N33AP')+peopleForm()+peopleForm('008')).fields.passenger_count,null,'conflicting totals need manual review');
+ const conflict=extractPlan(mobilePlan('N33AP')+'\n18 OTHER INFORMATION\nDOF/261116\nSUPPLEMENTARY INFORMATION');
+ assert.equal(conflict.fields.date,null);assert.match(conflict.warnings.join(' '),/Conflicting date/);
+});
+
 test('real PDF worker extracts text, rejects malformed input and cleans up',async()=>{
  const result=await install.readPdf(pdf(plan('N33AP')));assert.equal(result.pages,1);const p=extractPlan(result.text);assert.equal(p.fields.fob_lb,9000);assert.equal(p.fields.departure,'KDTO');
  const mobile=extractPlan((await install.readPdf(pdf(mobilePlan('N33AP')))).text);assert.equal(mobile.fields.trip_lb,2500);assert.equal(mobile.fields.fob_lb,8000);
@@ -206,6 +218,25 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    assert.equal((await api('pilot',`/api/foreflight/imports/${iid}/create`,'POST',reviewed)).mission_id,mid);
    assert.equal(db.prepare('SELECT COUNT(*) n FROM missions').get().n,1);
    const updated=await api('other','/api/missions/'+mid,'PUT',{expected_revision:1,payload:{state:mission.payload.state}});assert.equal(updated.mission.payload.foreflight_import.content_sha256,mission.payload.foreflight_import.content_sha256);
+  });
+  await t.test('passenger confirmation, capacities and private pending-review refresh',async()=>{
+   for(const [tail,aircraft,max] of [['N33AP','f50',9],['N699BG','f900',12]]){
+    const text=plan(tail)+peopleForm(),incoming=await upload(key,text),pid=new URL(incoming.open_url).searchParams.get('import');
+    const raw=JSON.parse(db.prepare('SELECT extracted_json FROM foreflight_imports WHERE id=?').get(pid).extracted_json);
+    delete raw.parser_version;delete raw.fields.passenger_count;delete raw.fields.persons_on_board;
+    db.prepare('UPDATE foreflight_imports SET extracted_json=? WHERE id=?').run(JSON.stringify(raw),pid);
+    assert.equal(new URL((await upload(key,text)).open_url).searchParams.get('import'),pid);
+    const review=await api('pilot','/api/foreflight/imports/'+pid);assert.equal(review.import.fields.passenger_count,5);
+    const body={...reviewed,aircraft_id:aircraft,passenger_count:5,passengers_reviewed:true};
+    for(const patch of [{passengers_reviewed:false},{passenger_count:-1},{passenger_count:max+1},{passenger_count:1.5},{passenger_count:'5'}])assert.equal((await api('pilot',`/api/foreflight/imports/${pid}/create`,'POST',{...body,...patch})).status,400);
+    assert.equal((await api('pilot',`/api/foreflight/imports/${pid}/create`,'POST',{...reviewed,aircraft_id:aircraft})).status,400,'cannot silently omit a proposed count');
+    const created=await api('pilot',`/api/foreflight/imports/${pid}/create`,'POST',body);assert.equal(created.status,201);
+    const m=(await api('pilot','/api/missions/'+created.mission_id)).mission;
+    assert.equal(m.signoffs.length,0);assert.equal(m.payload.foreflight_import.confirmed_fields.passenger_count,5);
+    if(aircraft==='f50'){assert.equal(m.payload.state.passengers.length,5);assert(m.payload.state.seat_assignments.every(v=>v===null));assert(m.payload.state.passengers.every(p=>p.weight===180));assert.equal(m.payload.state.fob_verified,false);}
+    else {assert.equal(m.payload.state.f900b.passenger_count,5);assert.equal(m.payload.state.f900b.fob_verified,false);}
+    const before=JSON.stringify(m.payload);await upload(key,text);assert.equal(JSON.stringify((await api('pilot','/api/missions/'+created.mission_id)).mission.payload),before,'re-sharing never rewrites the created trip');
+   }
   });
   await t.test('900B mapping, missing extraction, deletion and transactional rollback',async()=>{
    const r=await upload(key,plan('N699BG'));const id2=new URL(r.open_url).searchParams.get('import');
