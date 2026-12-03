@@ -12,7 +12,7 @@ test('clear screen plus passing climb clears without pilot acknowledgement and h
  d.run('renderDepartureObstacleReview()');assert.equal(d.$('pilotObstacleReviewControl').style.display,'none');assert.match(d.$('autoObstacleReview').textContent,/NO OBSTACLE NOTAM FLAG/);
  d.run('syncTakeoffSection()');assert.equal(d.$('toStatus').className,'ok');await d.run('evaluateTakeoff()');assert.equal(d.$('toStatus').className,'ok');assert.match(d.$('toStatus').textContent,/NOTAM SCREEN CLEAR/);
 });
-for(const status of ['FLAGGED','UNAVAILABLE'])test(status+' requires exception review until pilot disposition',async()=>{
+for(const status of ['FLAGGED'])test(status+' requires exception review until pilot disposition',async()=>{
  const d=mission(status);assert.equal(d.run('effectiveObstacleReview().cleared'),false);d.run('renderDepartureObstacleReview()');assert.equal(d.$('pilotObstacleReviewControl').style.display,'');
  await d.run('evaluateTakeoff()');assert.equal(d.$('toStatus').className,'warn');d.run('syncTakeoffSection()');assert.equal(d.$('toStatus').className,'warn');
  d.$('perfObs').value='true';assert.equal(d.run('effectiveObstacleReview().state'),'REVIEWED_NO_CONFLICT');await d.run('evaluateTakeoff()');assert.equal(d.$('toStatus').className,'ok');
@@ -38,3 +38,5 @@ test('TOLD never colors a performance-pass-with-review-required status green',()
  const body=fn('updateToldCard'),start=body.indexOf('const takeoffStatusText='),end=body.indexOf('\n}',start);
  const d=mission();for(const [status,tone] of [['PERFORMANCE PASS • OBSTACLE NOTAM REVIEW REQUIRED','warn'],['PERFORMANCE PASS • OBSTACLE NOTAM SCREEN UNAVAILABLE','warn'],['NO-GO • PILOT OBSTACLE CONFLICT','bad'],['PASS • TAKEOFF PERFORMANCE • NOTAM SCREEN CLEAR','ok']]){d.ctx.textOf=()=>status;d.run('{'+body.slice(start,end)+'}');assert.equal(d.$('opTakeoffStatus').className,'told-op-status '+tone);}
 });
+
+test('unavailable obstacle data cannot turn green from a no-conflict selection',async()=>{const d=mission('UNAVAILABLE','true');assert.equal(d.run('effectiveObstacleReview().cleared'),false);await d.run('evaluateTakeoff()');assert.equal(d.$('toStatus').className,'warn');assert.equal(d.run('effectiveObstacleReview().state'),'UNAVAILABLE');});

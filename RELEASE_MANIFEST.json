@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
-  "build": "5.26.41",
-  "release": "5.26.41-deployment.1",
+  "build": "5.26.42",
+  "release": "5.26.42-deployment.1",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -38,12 +38,12 @@
     {
       "path": "package-lock.json",
       "size_bytes": 40620,
-      "sha256": "b4e9fc7bf66be29413ffc79485dcf40a68511c8e3742d2e6e9673844fde2dad5"
+      "sha256": "b1b7dd90edb8177f47211a7b2c819dfa441bf6d112c2cc0be499f09830855f28"
     },
     {
       "path": "package.json",
       "size_bytes": 2557,
-      "sha256": "d96d12b2fa0beb2437a963bf79628fa98e19351d8d963abe10b09a0d8493b2ff"
+      "sha256": "566239fb4ddd5998c21eb08e6a514d49dd1cd3dab600ee226335d6291e2b5187"
     },
     {
       "path": "platform.js",
@@ -53,12 +53,12 @@
     {
       "path": "public/account.html",
       "size_bytes": 10134,
-      "sha256": "6a8acfaa07b9ca17a96e40ebf64ccdce747f48c209eaf54e3a459cb504eb5a56"
+      "sha256": "e0ca8bb33cef4aa982b9918d6af1fae49b0de4f771cb46498e9263eccc001031"
     },
     {
       "path": "public/admin-users.html",
       "size_bytes": 14703,
-      "sha256": "a3ef30455167bdf74d410d22c38f55bbb4db6100221b0ea707728c8082110177"
+      "sha256": "bc0e2db40699ddff814eccd91d4d4e5899816d9b7321c587fa8e558060f0c82d"
     },
     {
       "path": "public/airport-names.js",
@@ -338,7 +338,7 @@
     {
       "path": "public/foreflight.html",
       "size_bytes": 8074,
-      "sha256": "49b582d9e8b2e8062dc7fec3db581cb2983cd45af960db7a46494fb061e1add4"
+      "sha256": "8cccd74a42c99ef5d60330465e9da1cce2048a80078396166bbc38a628defe78"
     },
     {
       "path": "public/foreflight.js",
@@ -387,13 +387,13 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 718111,
-      "sha256": "7d16956a272b729510c78c931271eb55d9277a287f2f0f03a903d841da124625"
+      "size_bytes": 718935,
+      "sha256": "746b2ac7e8ded696b71887ace7f92c57382b86f302058a78ece8971b385e9f61"
     },
     {
       "path": "public/invite.html",
       "size_bytes": 7414,
-      "sha256": "16c3068c0674e528e23ea7b0f0a23ddb39559036cb1949ecf872bcba7307e2e2"
+      "sha256": "5acad26cdfede5f0975b2260d788158f70fbbcb79243d63037560288acbb05e5"
     },
     {
       "path": "public/manifest.webmanifest",
@@ -407,8 +407,8 @@
     },
     {
       "path": "public/mission-review.js",
-      "size_bytes": 19419,
-      "sha256": "19b9a32e38e8c6a11e463ede8db2dc52bea92d059b65dde2baaafba81e3a9d73"
+      "size_bytes": 21194,
+      "sha256": "5a87170e8090ee619b348481a53fe43d15912328bddbc286d2a088d4dfc4c370"
     },
     {
       "path": "public/numeric-entry.css",
@@ -423,7 +423,7 @@
     {
       "path": "public/reset-password.html",
       "size_bytes": 4736,
-      "sha256": "1ef1ca9f2d764fda314e964516919f45a89cd22aeda15d32857c38b713d5cc24"
+      "sha256": "2e019c25d3bb52845dea65beb2b82a36e85d654cc24f507e2022900793a40dab"
     },
     {
       "path": "public/review-basis.js",
@@ -433,7 +433,7 @@
     {
       "path": "public/sw.js",
       "size_bytes": 8643,
-      "sha256": "bac0348f7d83a34e52e2f2ebd57012abc8c2ba9d4957f46abc4b1a8905d4be43"
+      "sha256": "d952b0f668344fed28440e40da496b844d8ef5f5797aba4b9f28453ef7f3791e"
     },
     {
       "path": "public/weather-math.js",
@@ -488,7 +488,7 @@
     {
       "path": "server.js",
       "size_bytes": 844703,
-      "sha256": "173b2e30b5977003e2d85a9538b434644187364898b3a15268a53cb878da3992"
+      "sha256": "895ed6a1f1799c8e2c1410b18c716cc08f9ff74d191f92ad646b280888362688"
     }
   ]
 }

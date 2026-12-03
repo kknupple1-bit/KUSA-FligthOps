@@ -19,7 +19,7 @@ function syncMissionNotamGate(id,which){
  document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{button.hidden=automatic;button.disabled=saving||!!review;button.textContent=saving?'Saving review…':review?'Review recorded ✓':'Record my NOTAM review';});
  document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
   note.className='small '+(error?'bad':review&&!closed&&!unresolved?'ok':'warn');
-  note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
+  note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':previousReviewNotice(kind)+'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
  });
 }
 // Conservative automatic screening is separate from an individual pilot signoff.
@@ -57,12 +57,17 @@ function reviewContextKey(context){return typeof KUSAReviewBasis!=='undefined'?K
 function individualReviewKey(kind,context){return JSON.stringify([cloudSyncUser?.id,kind,reviewContextKey(context)]);}
 function currentIndividualReview(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id);
- const matches=review=>review&&review.user_id===cloudSyncUser?.id&&review.kind===kind&&reviewContextKey(review.context||context)===reviewContextKey(context)&&
+ const usable=review=>kind!=='obstacle_review'||review?.outcome==='conflict'||context.status==='CHECKED';
+ const matches=review=>review&&usable(review)&&review.user_id===cloudSyncUser?.id&&review.kind===kind&&reviewContextKey(review.context||context)===reviewContextKey(context)&&
   (review.revision===record?.server_revision||(review.valid_for_plan===true&&review.validated_revision===record?.server_revision));
  const server=(record?.server_signoffs||[]).filter(matches).at(-1);if(server)return server;
  const review=individualMissionReviews.get(individualReviewKey(kind,context));
  // Legacy in-memory records remain bound strictly to their original revision.
- return review&&review.user_id===cloudSyncUser?.id&&review.revision===record?.server_revision?review:null;
+ return review&&usable(review)&&review.user_id===cloudSyncUser?.id&&review.revision===record?.server_revision?review:null;
+}
+function previousReviewNotice(kind){
+ const record=findLocalMissionRecord(window.currentMissionMeta?.id);
+ return (record?.server_signoffs||[]).some(s=>s.user_id===cloudSyncUser?.id&&s.kind===kind)?'Previous review remains in history. Mission inputs or notices changed. Complete fuel, weather and runway inputs, then review the current notices again. ':'';
 }
 function individualObstacleDisposition(){return !!currentIndividualReview('obstacle_review',missionNotamContext('dep'));}
 function missionPilotContext(){return {departure:missionNotamContext('dep'),destination:missionNotamContext('dest')};}
@@ -138,14 +143,25 @@ async function acknowledgeMissionNotams(which){
 function syncObstacleReviewFeedback(){
  const control=$('perfObs');if(!control)return;
  let note=$('obstacleReviewFeedback');if(!note){note=document.createElement('p');note.id='obstacleReviewFeedback';note.setAttribute('role','status');note.setAttribute('aria-live','polite');control.after(note);}
+ let retry=$('retryDepartureNotamReview');if(!retry){retry=document.createElement('button');retry.id='retryDepartureNotamReview';retry.type='button';retry.textContent='Retry departure NOTAMs';retry.addEventListener('click',retryDepartureNotamReview);note.after(retry);}
+ retry.hidden=departureNotams.status==='CHECKED'&&['FLAGGED','REVIEWED'].includes(departureObstacleReview?.status);
  const context=missionNotamContext('dep'),review=currentIndividualReview('obstacle_review',context),request=missionReviewRequests.get('obstacle_review');
  const saving=request?.state==='saving',error=request?.key===JSON.stringify(context)&&request.state==='error'?request.error:null;
  if(!saving)control.value=review?(review.outcome==='conflict'?'false':'true'):(control.value==='false'?'false':'');
  control.disabled=saving;note.className='small '+(error||review?.outcome==='conflict'?'bad':review?'ok':'warn');
- note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :'';
+ note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
+}
+async function retryDepartureNotamReview(){
+ const button=$('retryDepartureNotamReview');if(button){button.disabled=true;button.textContent='Checking departure NOTAMs…';}
+ try{await refreshDepartureNotams(true);}finally{if(button){button.disabled=false;button.textContent='Retry departure NOTAMs';}renderDepartureObstacleReview();refreshMissionReviewDisplays();}
 }
 async function recordObstacleReviewSelection(){
  const control=$('perfObs'),value=control?.value;if(!control||!value||missionReviewRequests.get('obstacle_review')?.state==='saving')return;
+ if(value==='true'&&(departureNotams.status!=='CHECKED'||!['FLAGGED','REVIEWED'].includes(departureObstacleReview?.status))){
+  control.value='';
+  missionReviewRequests.set('obstacle_review',{key:JSON.stringify(missionNotamContext('dep')),state:'error',error:'Departure NOTAM data is unavailable. Select Retry departure NOTAMs, review the retrieved notices, then record your assessment. No review was recorded.'});
+  renderDepartureObstacleReview();return;
+ }
  const context=missionNotamContext('dep'),request={key:JSON.stringify(context),state:'saving'};
  missionReviewRequests.set('obstacle_review',request);control.value=value==='false'?'false':'';syncObstacleReviewFeedback();
  try{await recordIndividualSignoff('obstacle_review',value==='false'?'conflict':'reviewed_no_conflict',context);control.value=value;request.state='complete';}
