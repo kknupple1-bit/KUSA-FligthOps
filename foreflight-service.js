@@ -65,7 +65,7 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
    const expires=connectionExpiry(s);if(!expires)return {status:401,body:{ok:false,error:'AUTH_REQUIRED'}};
    const count=db.prepare('SELECT COUNT(*) n FROM foreflight_connections WHERE user_id=? AND revoked_at IS NULL AND expires_at>?').get(s.user_id,isoNow()).n;
    if(count>=5)return {status:429,body:{ok:false,error:'REVOKE_AN_OLD_CONNECTION'}};
-   const token=crypto.randomBytes(32).toString('base64url'),now=isoNow(),label=String(req.body?.label||'iPad').trim().slice(0,60)||'iPad',cid=id('ffc');
+   const token=crypto.randomBytes(32).toString('base64url'),now=isoNow(),label=String(req.body?.label||'Device').trim().slice(0,60)||'Device',cid=id('ffc');
    db.prepare('INSERT INTO foreflight_connections VALUES(?,?,?,?,?,?,?,NULL)').run(cid,s.user_id,s.id,digest(token),label,now,expires);
    return {status:201,body:{ok:true,connection:{id:cid,label,expires_at:expires},upload_key:token}};
   });res.status(result.status).json(result.body);
@@ -110,10 +110,10 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
   const raw=req.get('X-FlightOps-Upload-Key')||'';
   const c=/^[A-Za-z0-9_-]{43}$/.test(raw)&&db.prepare(`SELECT c.*,s.revoked_at session_revoked_at,s.expires_at session_expires_at,u.status user_status FROM foreflight_connections c JOIN users u ON u.id=c.user_id
  JOIN sessions s ON s.id=c.session_id WHERE c.token_hash=?`).get(digest(raw));
-  if(!c||c.revoked_at||c.user_status!=='active'||!writable(c.user_id).length)return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'This upload connection is unavailable. Sign in to FlightOps to check this iPad connection.'});
+  if(!c||c.revoked_at||c.user_status!=='active'||!writable(c.user_id).length)return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'This upload connection is unavailable. Sign in to FlightOps to check this device connection.'});
   if(c.expires_at<=isoNow()||c.session_revoked_at||c.session_expires_at<=isoNow()){
    const u=new URL(importUrl(req,'unused'));u.searchParams.delete('import');u.searchParams.set('reconnect',c.id);
-   return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'Sign in to FlightOps and tap Reconnect for this iPad. Keep the existing Shortcut and key, then share the PDF again.',reconnect_url:u.href,open_url:u.href});
+   return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'Sign in to FlightOps and tap Reconnect for this device. Keep the existing Shortcut and key, then share the PDF again.',reconnect_url:u.href,open_url:u.href});
   }
   req.foreflightConnection=c;next();
  }
@@ -127,7 +127,7 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
   if(!Buffer.isBuffer(req.body)||req.body.length<8||req.body.subarray(0,5).toString()!=='%PDF-')return res.status(400).json({ok:false,error:'SHARE_ONE_PDF'});
   const c=req.foreflightConnection,sha=digest(req.body);cleanup();
   const prior=db.prepare('SELECT * FROM foreflight_imports WHERE user_id=? AND content_sha256=?').get(c.user_id,sha);
-  if(prior){db.prepare('UPDATE foreflight_imports SET expires_at=? WHERE id=?').run(new Date(Date.now()+48*3600000).toISOString(),prior.id);return res.json({ok:true,reused:true,open_url:importUrl(req,prior.id)});}
+  if(prior&&(prior.mission_id||JSON.parse(prior.extracted_json).parser_version>=2)){db.prepare('UPDATE foreflight_imports SET expires_at=? WHERE id=?').run(new Date(Date.now()+48*3600000).toISOString(),prior.id);return res.json({ok:true,reused:true,open_url:importUrl(req,prior.id)});}
   const recent=db.prepare('SELECT COUNT(*) n FROM foreflight_imports WHERE user_id=? AND created_at>?').get(c.user_id,new Date(Date.now()-3600000).toISOString()).n;
   if(recent>=12||busy>=2)return res.status(429).json({ok:false,error:'TRY_AGAIN_LATER'});
   busy++;
@@ -140,6 +140,8 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
    if(!still||!writable(c.user_id).length)return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED'});
    const iid=id('ffi');
    db.prepare('INSERT OR IGNORE INTO foreflight_imports VALUES(?,?,?,?,?,?,?,NULL)').run(iid,c.user_id,c.id,sha,JSON.stringify({...parsed,pages:pdf.pages}),isoNow(),new Date(Date.now()+48*3600000).toISOString());
+   // Refresh legacy pending reviews only. Re-sharing never edits a created trip.
+   if(prior)db.prepare('UPDATE foreflight_imports SET extracted_json=?,expires_at=? WHERE id=? AND mission_id IS NULL').run(JSON.stringify({...parsed,pages:pdf.pages}),new Date(Date.now()+48*3600000).toISOString(),prior.id);
    const stored=db.prepare('SELECT id FROM foreflight_imports WHERE user_id=? AND content_sha256=?').get(c.user_id,sha);
    return res.status(201).json({ok:true,open_url:importUrl(req,stored.id)});
   }catch(error){
@@ -166,11 +168,15 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
   const airport=v=>typeof v==='string'&&/^[A-Z]{4}$/.test(v)&&v!=='ZZZZ';
   if(b.reviewed!==true||!validDate(b.date)||!airport(b.departure)||!airport(b.destination)||(b.alternate&&!airport(b.alternate)))return res.status(400).json({ok:false,error:'REVIEW_DATE_AND_AIRPORTS'});
   if(![b.fob_lb,b.trip_lb,b.taxi_lb].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=50000)||b.fob_lb<=0||b.taxi_lb+b.trip_lb>b.fob_lb)return res.status(400).json({ok:false,error:'REVIEW_FUEL_POUNDS_AND_DEFINITIONS'});
+  const passengerCount=b.passenger_count??0,capacity=a.registration==='N699BG'?12:9;
+  if(!Number.isInteger(passengerCount)||passengerCount<0||passengerCount>capacity||((b.passenger_count!==undefined||Number.isInteger(parsed.fields.passenger_count))&&b.passengers_reviewed!==true)||(Number.isInteger(parsed.fields.passenger_count)&&b.passenger_count===undefined))return res.status(400).json({ok:false,error:'REVIEW_PASSENGER_COUNT',message:'Confirm the passenger count, excluding the two crew, within this aircraft capacity.'});
   const now=isoNow(),mid=id('mis'),local=`FF-${r.id}`,f900=a.registration==='N699BG';
   const common={dep:b.departure,dest:b.destination,alt:b.alternate||'',trip_date:b.date,aircraft:f900?'F900B':'N33AP',registration:a.registration,note:'Imported from ForeFlight — loading and pilot reviews required',offline_mission_package:null};
   const fuel={fob_lb:b.fob_lb,mission_fuel_lb:b.trip_lb,taxi_fuel_lb:b.taxi_lb,fob_verified:false};
-  const state=f900?{...common,f900b:{...fuel,captain_weight_lb:170,first_officer_weight_lb:170,passenger_count:0,total_baggage_lb:0}}:{...common,...fuel,captain_weight_lb:190,fo_weight_lb:190,passengers:[],seat_assignments:[],baggage:[0,0,0],fob_verified:false,low_fuel_confirmed:false,departure_notam_state:{status:'NOT_CHECKED',source:'NONE'},destination_notam_state:{status:'NOT_CHECKED',source:'NONE'}};
-  const provenance={source:'ForeFlight PDF',content_sha256:r.content_sha256,imported_at:now,imported_by:user,fob_source:parsed.fob_source||(parsed.fields.fob_lb!==null?'explicit_fob':'manual'),extracted_fields:parsed.fields,confirmed_fields:{aircraft_id:a.id,date:b.date,departure:b.departure,destination:b.destination,alternate:b.alternate||'',fob_lb:b.fob_lb,trip_lb:b.trip_lb,taxi_lb:b.taxi_lb}};
+  // N33AP retains the app's standard 180 lb placeholders, with seats unassigned
+  // so its existing seating check requires loading review. No PDF weight inferred.
+  const state=f900?{...common,f900b:{...fuel,captain_weight_lb:170,first_officer_weight_lb:170,passenger_count:passengerCount,total_baggage_lb:0}}:{...common,...fuel,captain_weight_lb:190,fo_weight_lb:190,passengers:Array.from({length:passengerCount},(_,i)=>({id:i+1,type:'male',weight:180})),seat_assignments:Array(9).fill(null),baggage:[0,0,0],fob_verified:false,low_fuel_confirmed:false,departure_notam_state:{status:'NOT_CHECKED',source:'NONE'},destination_notam_state:{status:'NOT_CHECKED',source:'NONE'}};
+  const provenance={source:'ForeFlight PDF',content_sha256:r.content_sha256,imported_at:now,imported_by:user,fob_source:parsed.fob_source||(parsed.fields.fob_lb!==null?'explicit_fob':'manual'),extracted_fields:parsed.fields,confirmed_fields:{aircraft_id:a.id,date:b.date,departure:b.departure,destination:b.destination,alternate:b.alternate||'',fob_lb:b.fob_lb,trip_lb:b.trip_lb,taxi_lb:b.taxi_lb,crew_count:2,passenger_count:passengerCount,passengers_reviewed:b.passengers_reviewed===true}};
   const payload={local_mission_id:local,aircraft:common.aircraft,registration:a.registration,note:common.note,state,foreflight_import:provenance,archive_meta:{started_at:now}};
   db.exec('BEGIN IMMEDIATE');
   try{

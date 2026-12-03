@@ -24,6 +24,12 @@ function extractPlan(text) {
   // ICAO message fields are extracted only from a complete FPL message.
   const messages=source.match(/\(\s*FPL-[\s\S]*?\)/g)||[];
   const dep=[],dest=[],alt=[],dof=[];
+  // Printed ICAO forms are not compact (FPL-...) messages. Their item 18 date
+  // must also participate in conflict detection against the Navlog header.
+  for(const form of source.split(/ICAO FLIGHT PLAN/i).slice(1)){
+    const other=form.match(/18\s+OTHER INFORMATION([\s\S]*?)(?=SUPPLEMENTARY INFORMATION|19\s+ENDURANCE|$)/i)?.[1]||'';
+    for(const m of other.matchAll(/\bDOF\/(\d{6})\b/g))dof.push(`20${m[1].slice(0,2)}-${m[1].slice(2,4)}-${m[1].slice(4)}`);
+  }
   for(const msg of messages){
     const parts=msg.replace(/\s+/g,' ').split('-').map(v=>v.trim());
     if(parts.length>=8){
@@ -54,8 +60,20 @@ function extractPlan(text) {
   warnings.push('Check every field against the ForeFlight PDF. Dates may be UTC; confirm the intended local trip date.');
   warnings.push('FOB is ramp fuel. Trip burn excludes taxi, reserves and fuel remaining at landing. Confirm the ForeFlight fuel definitions before creating the trip.');
   if(fields.block_fuel_lb!==null)warnings.push('ForeFlight Block Fuel is reference only and is NOT automatically treated as ramp FOB. Enter/confirm actual ramp fuel, including the separate taxi allowance.');
-  warnings.push('Crew, passengers, baggage, runways, weather and all pilot acknowledgments are not imported.');
-  return proposeRampFuel({fields,evidence,warnings,format:mobileNavlog?'foreflight-mobile-combined-v1':'generic-flight-plan'});
+  // Item 19 is total people, including crew. Read only the identified ICAO
+  // supplementary form, never an arbitrary P/ token elsewhere in a briefing.
+  const forms=source.split(/ICAO FLIGHT PLAN/i).slice(1),people=[];
+  for(const form of forms){
+    const section=form.match(/SUPPLEMENTARY INFORMATION[\s\S]*?(?=SURVIVAL EQUIPMENT|$)/i)?.[0];
+    if(!section||!section.includes('PERSONS ON BOARD'))continue;
+    for(const m of section.matchAll(/\bP\s*\/\s*((?:\d[ \t]*){1,3})(?=\s*(?:[⇒→─—-]|R\s*\/|\n|$))/g))people.push(Number(m[1].replace(/\s/g,'')));
+  }
+  put('persons_on_board',people,'ICAO item 19 — total people including crew');
+  const total=fields.persons_on_board;
+  put('passenger_count',Number.isInteger(total)&&total>=2&&total<=14?[total-2]:[],'Total people minus two crew — confirm before creating');
+  if(total!==null&&fields.passenger_count===null)warnings.push('People on board cannot be converted using two crew. Enter and confirm passenger count manually.');
+  warnings.push('Passenger count assumes two crew. Confirm the proposed count. Passenger weights, seating, baggage, runways, weather and pilot acknowledgments are not imported.');
+  return proposeRampFuel({parser_version:2,fields,evidence,warnings,format:mobileNavlog?'foreflight-mobile-combined-v1':'generic-flight-plan'});
 }
 // Also applies to pending imports stored before planned FOB migration existed.
 // This proposes a plan value only; it never verifies actual fuel or edits a trip.
