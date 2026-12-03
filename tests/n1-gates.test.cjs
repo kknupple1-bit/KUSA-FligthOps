@@ -23,11 +23,11 @@ test('same-day source/weather pass clears N1 pending without bypassing other gat
 for(const [label,options,expected] of [
  ['obstacle conflict',{conflict:true},/OBSTACLE CONFLICT/],['climb failure',{climbFail:true},/SECOND-SEGMENT CLIMB/],['runway closure',{closed:true},/RUNWAY CLOSED/],['server no-go',{serverStatus:'NO-GO'},/NO-GO/]
 ])test(`N1 planning status never masks ${label}`,async()=>{const d=device(options);await d.run('evaluateTakeoff()');assert(d.events.includes('told')&&d.events.includes('save'),'TOLD and draft are synchronized');assert.match(d.$('toStatus').textContent,expected);assert.equal(d.$('toStatus').className,'bad');});
-test('N1-only attention names the actual requirement and opens weather, not obstacles',()=>{
+test('N1 day-of-flight attention opens the trip date, not weather or obstacles',()=>{
  const d=device(),status=d.run('f50PendingTakeoffStatus([f50N1PendingLabel(currentF50TakeoffN1())])');d.ctx.takeoffN1=d.run('currentF50TakeoffN1()');d.ctx.issues=[];d.ctx.obsEff={cleared:true};d.ctx.textOf=()=>status;
  const body=fn('updateToldCard'),start=body.indexOf('const ts=textOf("toStatus")'),end=body.indexOf('const lts=',start);d.run(body.slice(start,end));
- assert.equal(d.ctx.issues.length,1);assert.match(d.ctx.issues[0].label,/N1 DAY-OF-FLIGHT/);assert.equal(d.ctx.issues[0].target,'manualWeatherCard');assert.equal(d.ctx.issues[0].focus,'manualWxActionBtn');
- const a=body.indexOf('let takeoffTarget=null'),b=body.indexOf('const landingActionable=',a);let action;d.ctx.setToldActionableStatus=(el,target,focus)=>{action={target,focus};};d.run(body.slice(a,b));assert.equal(action.target,'manualWeatherCard');assert.equal(action.focus,'manualWxActionBtn');
+ assert.equal(d.ctx.issues.length,1);assert.match(d.ctx.issues[0].label,/N1 DAY-OF-FLIGHT/);assert.equal(d.ctx.issues[0].target,'missionSetupSection');assert.equal(d.ctx.issues[0].focus,'activeTripDate');
+ const a=body.indexOf('let takeoffTarget=null'),b=body.indexOf('const landingActionable=',a);let action;d.ctx.setToldActionableStatus=(el,target,focus)=>{action={target,focus};};d.run(body.slice(a,b));assert.equal(action.target,'missionSetupSection');assert.equal(action.focus,'activeTripDate');
 });
 
 test('evaluation errors synchronize the visible TOLD state',async()=>{

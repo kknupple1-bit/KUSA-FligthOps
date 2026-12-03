@@ -17,7 +17,7 @@ const root=path.resolve(__dirname,'..');
   browser=await webkit.launch({headless:true});
   const context=await browser.newContext({viewport:{width:834,height:1194},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   await context.addCookies([{name:cookie[0],value:cookie[1],url:base}]);
-  let notices=[],noticeTime=new Date().toISOString(),missingKaizTemperature=false,holdUpload=false,releaseUpload,uploadStarted,signoffPosts=0,holdSignoff=false,releaseSignoff,signoffStarted;
+  let failDepartureNotams=false,notices=[],noticeTime=new Date().toISOString(),missingKaizTemperature=false,holdUpload=false,releaseUpload,uploadStarted,signoffPosts=0,holdSignoff=false,releaseSignoff,signoffStarted;
   let heldUpload=new Promise(resolve=>{releaseUpload=resolve;});
   const heldSignoff=new Promise(resolve=>{releaseSignoff=resolve;});
   const airport=icao=>({icao,airport:{ident:icao,name:'Synthetic test airport',elevation_ft:0},pressure_altitude_ft:0,density_altitude_ft:0,temperature_c:15,oat_c:15,altimeter_inhg:29.92,
@@ -33,6 +33,7 @@ const root=path.resolve(__dirname,'..');
     const point=code=>{const p=airport(code);if(code==='T82'){p.airport.elevation_ft=1695;p.pressure_altitude_ft=1695;p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:5002,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}if(code==='KAIZ'){p.airport.name='Lee C Fine Memorial';p.airport.elevation_ft=869;p.pressure_altitude_ft=816;p.runways=[{...p.runways[0],runway_id:'04/22',length_ft:6497,heading:40,le_ident:'04',he_ident:'22',le_heading_degT:40,he_heading_degT:220}];if(missingKaizTemperature){delete p.metar.temp;delete p.temperature_c;delete p.oat_c;p.density_altitude_ft=null;p.metar.raw='METAR KAIZ 030556Z AUTO 17008KT 10SM CLR A2997 RMK AO2';}}if(code==='KHII'){p.airport.name='Lake Havasu City Airport';p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:8000,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}return p;};
     return json({ok:true,departure:point(u.searchParams.get('dep')),destination:point(u.searchParams.get('dest')),alternate:null});
    }
+   if(u.pathname==='/api/notams'&&u.searchParams.get('icao')==='KAIZ'&&failDepartureNotams)return route.fulfill({status:502,contentType:'text/html',body:'Temporary gateway failure'});
    if(u.pathname==='/api/notams')return json({ok:true,source:'SYNTHETIC TEST',items:notices,checked_at:noticeTime});
    if(u.pathname.startsWith('/api/notams/'))return json({ok:true,connected:true,configured:true,authenticated:true,status:'ONLINE',source:'SYNTHETIC TEST'});
    return route.continue();
@@ -165,7 +166,7 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.locator('#manualWxMode').inputValue(),'LIVE');
   assert.match(await page.locator('#depAirportName').innerText(),/Lee C Fine/);
   assert.match(await page.locator('#destAirportName').innerText(),/Lake Havasu/);
-  assert.match(await page.locator('#landingRunwayGateNote').textContent(),/notices loaded/);
+  await page.waitForFunction(()=>currentNotams.status==='CHECKED'&&/notices loaded/.test($('landingRunwayGateNote').textContent));
   assert(!(await page.locator('#landingRunwayGateNote').textContent()).includes('unavailable'));
   // The reported sequence: review destination, review obstacle, evaluate, then verify FOB.
   await page.evaluate(()=>updateToldCard());
@@ -183,6 +184,17 @@ const root=path.resolve(__dirname,'..');
   await page.locator('#toldLandingHeading').screenshot({path:path.join(root,'../../artifacts/v52641-review/landing-airport.jpg')});
   await page.evaluate(()=>showPlatformView('ops'));
   assert.match(await page.locator('#toldOverall button').first().innerText(),/FOB/);
+  assert.match(await page.locator('#toldOverall button').nth(1).innerText(),/DEPARTURE WEATHER REQUIRED/,'missing weather precedes NOTAM reviews');
+  // The actual incident began with a failed departure request, unlike v41's happy path.
+  failDepartureNotams=true;await page.evaluate(()=>refreshDepartureNotams(true));
+  const beforeUnavailable=signoffPosts;await page.locator('#perfObs').selectOption('true');
+  await page.getByText('No review was recorded.',{exact:false}).waitFor();
+  assert.equal(signoffPosts,beforeUnavailable,'cannot record no-conflict against missing departure data');
+  assert.equal(await page.evaluate(()=>effectiveObstacleReview().cleared),false);
+  failDepartureNotams=false;await page.getByRole('button',{name:'Retry departure NOTAMs',exact:true}).click();
+  await page.waitForFunction(()=>departureNotams.status==='CHECKED'&&departureObstacleReview.status==='FLAGGED');
+  assert.equal(await page.evaluate(()=>departureNotams.checked_at===departureObstacleReview.checked_at),true,'runway and obstacle checks share one retrieval');
+  assert.match(await page.locator('#f50Review_dep').textContent(),/FAA NMS/);
   await page.evaluate(()=>acknowledgeMissionNotams('dest'));
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dest')),true);
   await page.locator('#perfObs').selectOption('true');
@@ -218,6 +230,23 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')||missionNotamReviewed('dest')),false,'changed weather invalidates reviews');
   assert.equal(await page.locator('#fobVerified').isChecked(),true,'weather correction does not unverify an unchanged fuel quantity');
   assert.equal(await page.evaluate(()=>departureObstacleReview.status),'FLAGGED');
+  assert.match(await page.locator('#f50Review_dest [data-notam-review-note="dest"]').textContent(),/Previous review remains in history/);
+  // Complete weather first, then retrieve the current notice set before review.
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(async()=>{await refreshDepartureNotams(true);await refreshNotams();});
+  await page.evaluate(()=>acknowledgeMissionNotams('dest'));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
+  await page.locator('#perfObs').selectOption('true');await page.getByText('Obstacle review recorded:',{exact:false}).waitFor();
+  await page.evaluate(async()=>{departureObstacleReview.checked_at='2000-01-01';await evaluateTakeoff();saveCurrentDraft();await flushMissionSyncQueue();});
+  assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'all three reviews survive evaluation after weather is complete');
+  assert.equal(await page.evaluate(()=>departureNotams.status==='CHECKED'&&departureObstacleReview.status==='FLAGGED'),true,'both assessments recovered together');
+  assert.equal(await page.locator('#fobVerified').isChecked(),true);
+  assert.equal(await page.locator('#toldOverall .told-attention-link').count(),0,'same-day synthetic trip has no remaining review gates');
+  // A historical date still withholds operational N1 and links to the date explanation.
+  await page.evaluate(()=>{$('activeTripDate').value=localISODate(new Date(Date.now()-86400000));activeTripDateChanged('activeTripDate');});
+  assert.match(await page.locator('#activeTripDateNote').textContent(),/N1 remains PLANNING ONLY/);
+  assert.equal(await page.evaluate(()=>f50N1Attention(currentF50TakeoffN1()).focus),'activeTripDate');
+  assert.equal(await page.locator('#toldOverall').getByText(/TAKEOFF EVALUATION: PENDING/).count(),0,'individually listed gates are not repeated in a combined warning');
+  console.log('PASS failed departure retrieval recovery, no false green, shared NOTAM snapshot, weather-first sequence, all three reviews retained through evaluation, and historical N1 date explanation.');
   const saved=await page.evaluate(()=>{saveCurrentDraft();return getMissionDrafts().findIndex(m=>m.id===window.currentMissionMeta.id);});
   await page.evaluate(i=>openDraftFlightPlan(i),saved);await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('#depWxSourceBadge').innerText(),'LIVE','reopen cannot restore an old manual badge over the fresh live report');
