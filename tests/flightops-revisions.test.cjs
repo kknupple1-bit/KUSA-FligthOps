@@ -100,6 +100,17 @@ test('aircraft-scoped missions, concurrency, revision history and individual sig
    const result=await api('pilot-a','/'+mission.id,'PUT',{expected_revision:3,payload:{...mission.payload,local_updated_at:new Date().toISOString()}});
    assert.equal(result.status,200);assert.equal(result.mission.revision,3);
   });
+  await t.test('server validates reviews across verification metadata but never a changed operational plan',async()=>{
+   const fresh=(await api('pilot-a','','POST',{aircraft_id:'f50',payload:{local_mission_id:'basis-test',state:{fuel:9000,fob_verified:false}}})).mission;
+   let signed=(await api('pilot-a','/'+fresh.id+'/signoffs','POST',{expected_revision:1,kind:'destination_notam',outcome:'reviewed_no_conflict',context:{_plan_basis:'forged',items:[]}})).mission;
+   assert.notEqual(signed.signoffs[0].context._plan_basis,'forged');assert.equal(signed.signoffs[0].valid_for_plan,true);
+   const preserved=(await api('pilot-a','/'+fresh.id,'PUT',{expected_revision:1,payload:{...fresh.payload,state:{fuel:9000,fob_verified:true},archive_summary:'Recalculated'}})).mission;
+   assert.equal(preserved.revision,2);assert.equal(preserved.signoffs[0].revision,1);assert.equal(preserved.signoffs[0].current,false);assert.equal(preserved.signoffs[0].valid_for_plan,true);assert.equal(preserved.signoffs[0].validated_revision,2);
+   const changed=(await api('pilot-a','/'+fresh.id,'PUT',{expected_revision:2,payload:{...fresh.payload,state:{fuel:8000,fob_verified:true}}})).mission;
+   assert.equal(changed.signoffs[0].valid_for_plan,false);assert.equal(changed.signoffs[0].user_id,'pilot-a');
+   // Keep this separate test mission out of the legacy list/deletion assertions.
+   db.prepare('DELETE FROM mission_signoffs WHERE mission_id=?').run(fresh.id);db.prepare('DELETE FROM mission_revisions WHERE mission_id=?').run(fresh.id);db.prepare('DELETE FROM missions WHERE id=?').run(fresh.id);
+  });
   await t.test('revoked aircraft grants take effect on reads, edits and reviews',async()=>{
    db.prepare('DELETE FROM aircraft_access WHERE user_id=?').run('pilot-b');
    assert.equal((await api('pilot-b','')).missions.length,0);
@@ -145,4 +156,26 @@ test('NOTAM review clears only the signing pilot and snapshot; hard stops remain
   Object.assign(c.departureNotams,report);run('individualMissionReviews.set(individualReviewKey("departure_notam",missionNotamContext("dep")),{user_id:"pilot-a",revision:1})');
   assert.equal(run('missionNotamReviewed("dep")'),false);
  }
+});
+
+test('review keys ignore retrieval metadata and notice order; retain operational and unknown notice changes',()=>{
+ const {planKey,contextKey}=require('../public/review-basis');
+ const original={state:{fuel:9000,fob_verified:false,captain_weight_lb:190,manual_weather:{dep:{oat_c:10,entered_at:'old'}}},archive_meta:{fob_verified:false,to_status:'PENDING'}};
+ const meta=structuredClone(original);meta.state.fob_verified=true;meta.state.manual_weather.dep.entered_at='new';meta.archive_meta.fob_verified=true;meta.archive_meta.to_status='REVIEW';meta.archive_summary='new';
+ assert.equal(planKey(original),planKey(meta));
+ for(const [key,value]of [['fuel',8000],['captain_weight_lb',210],['dep','XXXX'],['takeoff_config','40'],['baggage_lb',500]]){const edit=structuredClone(meta);edit.state[key]=value;assert.notEqual(planKey(original),planKey(edit),key);}
+ const weather=structuredClone(meta);weather.state.manual_weather.dep.oat_c=0;assert.notEqual(planKey(original),planKey(weather));
+ const c={airport:'KAIZ',runway:'22',checked_at:'old',items:[{raw:'A',custom:'retain'},{raw:'B'}]};
+ assert.equal(contextKey(c),contextKey({...c,checked_at:'new',_plan_basis:'server',items:[{raw:'B'},{raw:'A',custom:'retain'}]}));
+ for(const edit of [{...c,runway:'04'},{...c,items:[{raw:'A',custom:'changed'},{raw:'B'}]},{...c,status:'UNAVAILABLE'}])assert.notEqual(contextKey(c),contextKey(edit));
+});
+
+test('server-backed review carry-forward requires the signing pilot, exact context and latest validated revision',()=>{
+ const review=fs.readFileSync(path.join(root,'public/mission-review.js'),'utf8');let record={server_revision:2,server_signoffs:[]};
+ const c=vm.createContext({console,KUSAReviewBasis:require('../public/review-basis'),window:{currentMissionMeta:{id:'local'}},cloudSyncUser:{id:'pilot-a'},findLocalMissionRecord:()=>record});
+ vm.runInContext(review.slice(0,review.lastIndexOf('installMissionGateReviews();')),c);
+ c.context={airport:'KAIZ',runway:'22',checked_at:'new',items:[{raw:'A'}]};
+ const s={kind:'departure_notam',user_id:'pilot-a',revision:1,validated_revision:2,valid_for_plan:true,context:{...c.context,checked_at:'old',_plan_basis:'server'}};record.server_signoffs=[s];
+ const run=()=>!!vm.runInContext('currentIndividualReview("departure_notam",context)',c);
+ assert.equal(run(),true);s.user_id='pilot-b';assert.equal(run(),false);s.user_id='pilot-a';s.validated_revision=1;assert.equal(run(),false);s.validated_revision=2;s.valid_for_plan=false;assert.equal(run(),false);s.valid_for_plan=true;s.context.runway='04';assert.equal(run(),false);
 });

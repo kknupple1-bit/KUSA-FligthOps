@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
-  "build": "5.26.40",
-  "release": "5.26.40-deployment.1",
+  "build": "5.26.41",
+  "release": "5.26.41-deployment.1",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -32,18 +32,18 @@
     },
     {
       "path": "mission-service.js",
-      "size_bytes": 10270,
-      "sha256": "c60ffca69b30238287b8fb1d21cc19a7a6dc26e4ad28d254b0b60fc03a311799"
+      "size_bytes": 10701,
+      "sha256": "d4c83afb716d54a039fa826b8de6ce7689cf9bda6dc9bd693718a9a34281de5c"
     },
     {
       "path": "package-lock.json",
       "size_bytes": 40620,
-      "sha256": "15eeb5a771abf23cf12c5fbd82ba679e5873aee4273670c1885384fa23fde64d"
+      "sha256": "b4e9fc7bf66be29413ffc79485dcf40a68511c8e3742d2e6e9673844fde2dad5"
     },
     {
       "path": "package.json",
       "size_bytes": 2557,
-      "sha256": "1f8a04573060207479aeeb0f7807f1f161c2f845c2c681c346bbf2068c89fcec"
+      "sha256": "d96d12b2fa0beb2437a963bf79628fa98e19351d8d963abe10b09a0d8493b2ff"
     },
     {
       "path": "platform.js",
@@ -53,12 +53,12 @@
     {
       "path": "public/account.html",
       "size_bytes": 10134,
-      "sha256": "06adf2198c61f1cab1ce5b538300dcc425d563d3968e2b9928203f0f7096cf25"
+      "sha256": "6a8acfaa07b9ca17a96e40ebf64ccdce747f48c209eaf54e3a459cb504eb5a56"
     },
     {
       "path": "public/admin-users.html",
       "size_bytes": 14703,
-      "sha256": "216cea693b64b362dd77f720884981c50e96852263cd07a357ba3dde1557b0d5"
+      "sha256": "a3ef30455167bdf74d410d22c38f55bbb4db6100221b0ea707728c8082110177"
     },
     {
       "path": "public/airport-names.js",
@@ -338,7 +338,7 @@
     {
       "path": "public/foreflight.html",
       "size_bytes": 8074,
-      "sha256": "070594817bf5b33555f0fca03019654610fe33491ed1175ce43680fadb77c657"
+      "sha256": "49b582d9e8b2e8062dc7fec3db581cb2983cd45af960db7a46494fb061e1add4"
     },
     {
       "path": "public/foreflight.js",
@@ -387,13 +387,13 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 716705,
-      "sha256": "cae295062059ed7ffaee87b93bd1ffd628209579e3284d37de1fb06505246d6f"
+      "size_bytes": 718111,
+      "sha256": "7d16956a272b729510c78c931271eb55d9277a287f2f0f03a903d841da124625"
     },
     {
       "path": "public/invite.html",
       "size_bytes": 7414,
-      "sha256": "7da8c68200d92e6149ea4cc74a9a4b7c593dbfe64c29178ec4f86057f4fb9c2a"
+      "sha256": "16c3068c0674e528e23ea7b0f0a23ddb39559036cb1949ecf872bcba7307e2e2"
     },
     {
       "path": "public/manifest.webmanifest",
@@ -407,8 +407,8 @@
     },
     {
       "path": "public/mission-review.js",
-      "size_bytes": 18383,
-      "sha256": "1970da04127d37bf45f7db038725a4e69e84cc65b8e69241b5d15030ec0a343a"
+      "size_bytes": 19419,
+      "sha256": "19b9a32e38e8c6a11e463ede8db2dc52bea92d059b65dde2baaafba81e3a9d73"
     },
     {
       "path": "public/numeric-entry.css",
@@ -423,12 +423,17 @@
     {
       "path": "public/reset-password.html",
       "size_bytes": 4736,
-      "sha256": "a0d977a7e765797a9684e0af41f6d80fd4e0a815e7c011b510dae8189e009187"
+      "sha256": "1ef1ca9f2d764fda314e964516919f45a89cd22aeda15d32857c38b713d5cc24"
+    },
+    {
+      "path": "public/review-basis.js",
+      "size_bytes": 2359,
+      "sha256": "f65ac415bdcf097a6372c97ca2aba2c765c9bba815bf52d424fb7b1f6ad75722"
     },
     {
       "path": "public/sw.js",
-      "size_bytes": 8624,
-      "sha256": "4f409ce44bdbb7068d8e1894e27ec86d29da081aefa95f04ed10fa16e3d60efa"
+      "size_bytes": 8643,
+      "sha256": "bac0348f7d83a34e52e2f2ebd57012abc8c2ba9d4957f46abc4b1a8905d4be43"
     },
     {
       "path": "public/weather-math.js",
@@ -472,8 +477,8 @@
     },
     {
       "path": "scripts/release-files.cjs",
-      "size_bytes": 2844,
-      "sha256": "ea9faef646d42a563dd82290b51c905e9d269505af9eb90aa978b448eb767010"
+      "size_bytes": 2870,
+      "sha256": "d081cffd683c821deb23a3a7e03658331bf220233b9e0feccfcbae3ae21759fd"
     },
     {
       "path": "scripts/verify-release.cjs",
@@ -483,7 +488,7 @@
     {
       "path": "server.js",
       "size_bytes": 844703,
-      "sha256": "9e973f97030c482424aa20db84980c24dc3af4e5f3f445c6d8060f23c6bb0684"
+      "sha256": "173b2e30b5977003e2d85a9538b434644187364898b3a15268a53cb878da3992"
     }
   ]
 }
