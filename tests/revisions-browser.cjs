@@ -185,6 +185,7 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(()=>showPlatformView('ops'));
   assert.match(await page.locator('#toldOverall button').first().innerText(),/FOB/);
   assert.match(await page.locator('#toldOverall button').nth(1).innerText(),/DEPARTURE WEATHER REQUIRED/,'missing weather precedes NOTAM reviews');
+  assert.equal(await page.locator('#toldOverall').getByText('TAKEOFF N1 DEPARTURE WEATHER REQUIRED',{exact:false}).count(),0,'one weather prerequisite also covers missing N1 weather');
   // The actual incident began with a failed departure request, unlike v41's happy path.
   failDepartureNotams=true;await page.evaluate(()=>refreshDepartureNotams(true));
   const beforeUnavailable=signoffPosts;await page.locator('#perfObs').selectOption('true');

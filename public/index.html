@@ -6831,7 +6831,7 @@ function updateToldCard(){
 
  if(lowFuel&&!confirmed)issues.push({label:"LOW LANDING FUEL CONFIRMATION REQUIRED",target:"lowFuelConfirmBox",focus:"lowFuelConfirm"});
  const ts=textOf("toStatus"),n1Issue=f50N1Attention(takeoffN1),n1Only=f50N1OnlyPending(ts,takeoffN1);
- if(n1Issue)issues.push(n1Issue);
+ if(n1Issue&&!issues.some(item=>item.weatherStation==="dep"&&takeoffN1.reason==="WEATHER_REQUIRED"))issues.push(n1Issue);
  const separatelyListed=ts.startsWith("PENDING • ")&&ts.slice(10).split(" • ").every(x=>["DEPARTURE NOTAM REVIEW","N1 DAY-OF-FLIGHT VERIFICATION PENDING","OBSTACLE NOTAM REVIEW REQUIRED"].includes(x));
  if((ts.includes("PENDING")||ts.includes("LOCKED"))&&!n1Only&&!separatelyListed)issues.push({label:`TAKEOFF EVALUATION: ${ts}`,target:"missionPilotReviewPanel",focus:"missionTakeoffEvaluateBtn"});
  else if(ts.includes("PERFORMANCE PASS")&&(obsEff.state==="FLAGGED"||obsEff.state==="UNAVAILABLE"))issues.push({label:"TAKEOFF PERFORMANCE PASS • OBSTACLE EXCEPTION REVIEW REQUIRED",target:"missionPilotReviewPanel",focus:"perfObs"});
