@@ -387,8 +387,8 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 721032,
-      "sha256": "1a719ff00924c4725162ad225ceb1bd2a630e0a65a7ca0a1a2e24ec15a25a692"
+      "size_bytes": 721137,
+      "sha256": "244c1d61db7c73351e5904884b463b203376cb5548bb0d63b8ed9f73f893f894"
     },
     {
       "path": "public/invite.html",

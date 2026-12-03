@@ -4834,6 +4834,7 @@ function markDraftFOBReverify(){
 function resetLowFuelConfirmation(){if($("lowFuelConfirm"))$("lowFuelConfirm").checked=false;}
 function missionAttentionNavigate(targetId,focusId,aircraftCode){
  const code=aircraftCode||activeAircraftCode();
+ if(focusId==="activeTripDate"&&typeof syncActiveTripDateInputs==="function")syncActiveTripDateInputs();
  showPlatformView(missionViewForAircraft(code));
  if(code!=="F900B")installF50PilotReviewPanel();
  let tries=0;
