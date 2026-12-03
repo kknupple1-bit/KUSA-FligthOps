@@ -201,6 +201,9 @@ const root=path.resolve(__dirname,'..');
   assert.match(await page.locator('#obstacleNotamItems').innerText(),/AIZ OBST TOWER LGT U\/S/);
   assert(!(await page.locator('#obstacleNotamItems').innerText()).includes('RWY 14'),'only obstacle notices appear in the exception list');
   assert.match(await page.locator('#obstacleNotamSource').innerText(),/retrieved/);
+  await page.evaluate(()=>{$('dep').value='XXXX';renderObstacleNotamDetails();});
+  assert.equal(await page.locator('#obstacleNotamDetails').isVisible(),false,'never relabel a previous airport notice as a new departure');
+  await page.evaluate(()=>{$('dep').value='KAIZ';renderObstacleNotamDetails();});
   for(const width of [320,390,834]){await page.setViewportSize({width,height:1194});assert.equal(await page.locator('#obstacleNotamDetails').evaluate(el=>el.scrollWidth>el.clientWidth),false,'full notice wraps at '+width);}
   await page.setViewportSize({width:834,height:1194});
   assert.match(await page.locator('#f50Review_dep').textContent(),/FAA NMS/);
