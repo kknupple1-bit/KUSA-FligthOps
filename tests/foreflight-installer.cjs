@@ -39,7 +39,7 @@ const template='https://www.icloud.com/shortcuts/'+'1'.repeat(32),key='K'.repeat
     assert(await page.locator('#connect').isDisabled());assert(await page.locator('#installShortcut').isHidden());assert(await page.locator('#liveSetupLink').isVisible());checks+=3;
    }else{
     assert(await page.locator('#connect').isEnabled());await page.locator('#connect').click();await page.locator('#credentials').waitFor({state:'visible'});
-    assert.equal(await page.locator('#uploadKey').inputValue(),key);await page.locator('#copyKey').click();assert.equal(await page.evaluate(()=>window.syntheticClipboard),key);checks+=2;
+    assert.equal(await page.locator('#uploadKey').inputValue(),key);assert((await page.locator('.setup-guide').innerText()).includes('Windows PC'));assert((await page.locator('#stepConnect').innerText()).includes('created'));await page.locator('#copyKey').click();assert((await page.locator('#stepCopy').innerText()).includes('copied'));assert((await page.locator('#stepInstall').innerText()).includes('next'));assert.equal(await page.evaluate(()=>window.syntheticClipboard),key);checks+=2;
     if(mode==='live'){assert(await page.locator('#installShortcut').isVisible());assert.equal(await page.locator('#installShortcut').getAttribute('href'),template);assert(!template.includes(key));checks+=3;}
     else{assert(await page.locator('#installShortcut').isHidden());assert((await page.locator('#installerState').innerText()).includes('being finalized'));checks+=2;}
     await page.locator('#hideKey').click();assert.equal(await page.locator('#uploadKey').inputValue(),'');assert(await page.locator('#credentials').isHidden());checks+=2;

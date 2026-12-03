@@ -17,15 +17,16 @@ const root=path.resolve(__dirname,'..');
   browser=await webkit.launch({headless:true});
   const context=await browser.newContext({viewport:{width:834,height:1194},isMobile:true,hasTouch:true,serviceWorkers:'block'});
   await context.addCookies([{name:cookie[0],value:cookie[1],url:base}]);
-  let notices=[],noticeTime='2026-11-15T12:00:00Z';
+  let notices=[],noticeTime='2026-11-15T12:00:00Z',missingKaizTemperature=false;
   const airport=icao=>({icao,airport:{ident:icao,name:'Synthetic test airport',elevation_ft:0},pressure_altitude_ft:0,density_altitude_ft:0,temperature_c:15,oat_c:15,altimeter_inhg:29.92,
     metar:{raw:`${icao} 151200Z 00000KT 10SM CLR 15/10 A2992`,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
     runways:[{runway_id:'12/30',length_ft:10000,width_ft:150,heading:120,le_ident:'12',he_ident:'30',le_heading_degT:120,he_heading_degT:300,surface:'ASPH',wind_components:{headwind_kt:0,tailwind_kt:0,crosswind_kt:0}}]});
   await context.route('**/*',route=>{
    const u=new URL(route.request().url());if(u.origin!==base)return route.abort();
    const json=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
+   if(u.pathname.startsWith('/api/airports/')){const ident=u.pathname.split('/').at(-1);return json({ok:true,airport:{ident,name:ident==='KAIZ'?'Lee C Fine Memorial':ident==='KHII'?'Lake Havasu City Airport':'Synthetic '+ident}});}
    if(u.pathname==='/api/mission'){
-    const point=code=>{const p=airport(code);if(code==='T82'){p.airport.elevation_ft=1695;p.pressure_altitude_ft=1695;p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:5002,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}return p;};
+    const point=code=>{const p=airport(code);if(code==='T82'){p.airport.elevation_ft=1695;p.pressure_altitude_ft=1695;p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:5002,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}if(code==='KAIZ'){p.airport.name='Lee C Fine Memorial';p.airport.elevation_ft=869;p.pressure_altitude_ft=816;p.runways=[{...p.runways[0],runway_id:'04/22',length_ft:6497,heading:40,le_ident:'04',he_ident:'22',le_heading_degT:40,he_heading_degT:220}];if(missingKaizTemperature){delete p.metar.temp;delete p.temperature_c;delete p.oat_c;p.density_altitude_ft=null;p.metar.raw='METAR KAIZ 030556Z AUTO 17008KT 10SM CLR A2997 RMK AO2';}}if(code==='KHII'){p.airport.name='Lake Havasu City Airport';p.runways=[{...p.runways[0],runway_id:'14/32',length_ft:8000,heading:140,le_ident:'14',he_ident:'32',le_heading_degT:140,he_heading_degT:320}];}return p;};
     return json({ok:true,departure:point(u.searchParams.get('dep')),destination:point(u.searchParams.get('dest')),alternate:null});
    }
    if(u.pathname==='/api/notams')return json({ok:true,source:'SYNTHETIC TEST',items:notices,checked_at:noticeTime});
@@ -99,6 +100,52 @@ const root=path.resolve(__dirname,'..');
   notices=[];
   await page.evaluate(async()=>{$('manualUsableLda').value=5002;$('manualRunwayStatusOverride').value='OPEN';$('manualNotamNote').value='Previous destination';$('dest').value='T82';await loadMission();});
   assert.deepEqual(await page.evaluate(()=>['manualUsableLda','manualRunwayStatusOverride','manualNotamNote'].map(id=>$(id).value)),['','',''],'changing destination clears the previous destination override');
+  // Reproduce the KAIZ -> KHII draft with its loading and missing KAIZ temperature.
+  missingKaizTemperature=true;notices=[{raw:'!AIZ OBST TOWER LGT U/S'},{raw:'!HII RWY 14 RWY END ID LGT U/S'}];
+  await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeDep').value='KAIZ';$('homeDest').value='KHII';$('homeFOB').value=12000;$('homeMissionFuel').value=6200;$('homeTripDate').value=localISODate(new Date());startNewTrip();});
+  await page.waitForFunction(()=>missionData?.departure?.icao==='KAIZ'&&departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED');
+  await page.evaluate(()=>{$('paxRequested').value=8;setPassengerCount();setBaggageFromTotal(500);recalculate();});
+  await page.waitForLoadState('networkidle');
+  assert.match(await page.locator('#depMetar').innerText(),/Temperature NOT REPORTED/);
+  assert(!(await page.locator('#depMetar').innerText()).includes('Temperature 0°C'));
+  assert.match(await page.locator('#toStatus').innerText(),/WEATHER REQUIRED/);
+  assert.equal(await page.locator('#depWxSourceBadge').innerText(),'LIVE');
+  assert.equal(await page.locator('#manualWxMode').inputValue(),'LIVE');
+  assert.match(await page.locator('#depAirportName').innerText(),/Lee C Fine/);
+  assert.match(await page.locator('#destAirportName').innerText(),/Lake Havasu/);
+  assert.match(await page.locator('#landingRunwayGateNote').textContent(),/notices loaded/);
+  assert(!(await page.locator('#landingRunwayGateNote').textContent()).includes('unavailable'));
+  await page.locator('#WeatherCorrection').getByRole('button',{name:'Enter departure weather',exact:true}).click();
+  assert.equal(await page.locator('#manualWxMode').inputValue(),'MANUAL');
+  assert.equal(await page.locator('#depWxSourceBadge').innerText(),'LIVE','selecting manual is not applying it');
+  assert.match(await page.locator('#manualWxStatus').innerText(),/not applied/);
+  assert.equal(await page.locator('#manualWxPA').inputValue(),'816');
+  assert.equal(await page.locator('#manualWxOAT').inputValue(),'');
+  fs.mkdirSync(path.join(root,'../../artifacts/v52639-review'),{recursive:true});await page.locator('#manualWeatherCard').scrollIntoViewIfNeeded();await page.screenshot({path:path.join(root,'../../artifacts/v52639-review/kaiz-weather-correction.jpg')});
+  // Synthetic temperature only in the disposable test, never the user's actual trip.
+  await page.locator('#manualWxOAT').fill('10');await page.locator('#manualWxActionBtn').click();
+  assert.equal(await page.locator('#depWxSourceBadge').innerText(),'MANUAL');
+  assert.equal(await page.locator('#manualWxMode').inputValue(),'MANUAL');
+  assert.match(await page.locator('#depMetar').innerText(),/MANUAL \/ PILOT ENTRY/);
+  assert(await page.evaluate(()=>valueOrNull('perfBFL')>0));
+  assert.equal(await page.evaluate(()=>latestCalc.landingFuel),5600);
+  assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')||missionNotamReviewed('dest')||$('fobVerified').checked),false);
+  assert.equal(await page.evaluate(()=>departureObstacleReview.status),'FLAGGED');
+  const saved=await page.evaluate(()=>{saveCurrentDraft();return getMissionDrafts().findIndex(m=>m.id===window.currentMissionMeta.id);});
+  await page.evaluate(i=>openDraftFlightPlan(i),saved);await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#depWxSourceBadge').innerText(),'LIVE','reopen cannot restore an old manual badge over the fresh live report');
+  assert.equal(await page.locator('#manualWxMode').inputValue(),'LIVE');
+  assert.match(await page.locator('#toStatus').innerText(),/WEATHER REQUIRED/);
+  assert.equal(await page.locator('#manualWxOAT').inputValue(),'');
+  // A real zero is valid; it must remain available to both the decoder and calculation.
+  await page.locator('#WeatherCorrection').getByRole('button',{name:'Enter departure weather',exact:true}).click();await page.locator('#manualWxOAT').fill('0');await page.locator('#manualWxActionBtn').click();
+  assert.match(await page.locator('#depMetar').innerText(),/Temperature 0°C/);assert(await page.evaluate(()=>valueOrNull('perfBFL')>0));
+  await page.locator('#manualWxMode').selectOption('LIVE');await page.locator('#manualWxActionBtn').click();await page.waitForLoadState('networkidle');
+  await page.waitForFunction(()=>$("depWxSourceBadge").textContent==="LIVE");assert.equal(await page.locator('#depWxSourceBadge').innerText(),'LIVE');assert.match(await page.locator('#toStatus').innerText(),/WEATHER REQUIRED/);
+  // A changed code removes its old airport confirmation immediately.
+  await page.locator('#dest').fill('XXXX');assert(!(await page.locator('#destAirportName').innerText()).includes('Lake Havasu'));
+  await page.locator('#dest').fill('KHII');await page.locator('#destAirportName').getByText('Lake Havasu City Airport',{exact:false}).waitFor();
+  console.log('PASS KAIZ -> KHII: missing weather, real zero, guided manual correction, source labels, saved draft reopen, airport names, accurate NOTAM messages and unchanged pilot hard stops.');
   // Finish the synthetic background NOTAM requests before unloading this
   // document; Linux WebKit reports cancelled routed requests as access errors.
   await page.waitForLoadState('networkidle');

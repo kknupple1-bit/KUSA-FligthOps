@@ -49,3 +49,17 @@ test('missing mission altitude blocks F50 V1/BFL and clears previous values',()=
 test('actual sea-level mission still evaluates with explicit zero altitude',()=>{const d=frontend(0);assert.equal(d.run('autoTO().v1'),96);assert.equal(d.calls(),1);});
 test('missing weather is labeled WEATHER REQUIRED rather than a chart-range failure',()=>{const d=device({weather:false});d.ctx.autoTO=()=>({cfg:'S20',v1:null,bfl:null,vr:111,vfr:126,pa:null,temp:null,msg:'Departure pressure altitude unavailable'});d.run('syncTakeoffSection()');assert.match(d.$('toStatus').textContent,/WEATHER REQUIRED/);assert(!d.$('toStatus').textContent.includes('OUT OF RANGE'));});
 test('F900 input reader rejects blank pressure altitude but accepts explicit zero',()=>{const d=frontend(null);assert.equal(d.run('f9Num("f9ToPA")'),null);d.$('f9ToPA').value='0';assert.equal(d.run('f9Num("f9ToPA")'),0);});
+
+test('decoded METAR does not turn missing temperature or dew point into zero',()=>{
+ const c=vm.createContext({weatherNumber:math.number,fmtUtc:()=>'',windTextObj:()=>'',visibilityText:()=>'',cloudText:()=>''});
+ vm.runInContext(fn('firstVal')+'\n'+fn('formatMetarDecoded'),c);
+ for(const value of [null,undefined,'']){c.m={temp_c:value,dewpoint_c:value};const text=vm.runInContext('formatMetarDecoded(m,null)',c);assert.match(text,/Temperature NOT REPORTED/);assert.match(text,/Dew point NOT REPORTED/);assert(!text.includes('0°C'));}
+ c.m={temp_c:0,dewpoint_c:-3};assert.match(vm.runInContext('formatMetarDecoded(m,null)',c),/Temperature 0°C • Dew point -3°C/);
+});
+
+test('weather source follows the actual report, not a stale manual summary',()=>{
+ const c=vm.createContext({wxPoint:()=>c.point,manualWeather:{dep:{mode:'MANUAL',applied:true,entered_at:'OLD'}},firstVal:(o,keys)=>keys.map(k=>o[k]).find(v=>v!=null)});
+ vm.runInContext(fn('weatherSourceState'),c);c.point={metar:{obs_time:'NEW'}};
+ assert.equal(vm.runInContext('weatherSourceState("dep").mode',c),'LIVE');
+ c.point.metar.manual=true;assert.equal(vm.runInContext('weatherSourceState("dep").mode',c),'MANUAL');
+});
