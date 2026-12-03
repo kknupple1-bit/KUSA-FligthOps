@@ -28,7 +28,7 @@ const requiredFiles = [
   'server.js', 'platform.js', 'mission-service.js', 'package.json', 'package-lock.json', 'data/runways.json',
   'scripts/database-storage.cjs', 'scripts/migrate-database.cjs', 'scripts/check-nms-release.cjs',
   'public/numeric-entry.js', 'public/numeric-entry.css',
-  'public/weather-math.js', 'public/airport-names.js', 'public/mission-review.js', 'public/mission-review.css',
+  'public/weather-math.js', 'public/review-basis.js', 'public/airport-names.js', 'public/mission-review.js', 'public/mission-review.css',
   'public/index.html', 'public/account.html', 'public/admin-users.html',
   'public/invite.html', 'public/reset-password.html', 'public/sw.js',
   'public/apple-touch-icon.png', 'public/icons/icon-152.png', 'public/icons/icon-167.png', 'public/icons/icon-180.png',

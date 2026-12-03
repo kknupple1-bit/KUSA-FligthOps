@@ -1,4 +1,7 @@
 'use strict';
+const crypto=require('node:crypto');
+const {planKey}=require('./public/review-basis');
+const reviewBasis=payload=>crypto.createHash('sha256').update(planKey(payload)).digest('hex');
 
 // Aircraft assignment, rather than creator identity, controls mission visibility.
 module.exports = function installMissions(app, {db, requireAuth, id, isoNow}) {
@@ -24,8 +27,11 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow}) {
     value.local_mission_id=value.payload.local_mission_id||null;
     value.registration=db.prepare('SELECT registration FROM aircraft WHERE id=?').get(row.aircraft_id).registration;
     value.scope='aircraft';value.permissions=permissions(user,row);
+    const basis=reviewBasis(value.payload);
     value.signoffs=db.prepare(`SELECT s.*,u.display_name FROM mission_signoffs s JOIN users u ON u.id=s.user_id WHERE mission_id=? ORDER BY created_at,id`).all(row.id).map(s=>{
-      const result={...s,context:JSON.parse(s.context_json),current:s.revision===row.revision};delete result.context_json;return result;
+      const context=JSON.parse(s.context_json);
+      const result={...s,context,current:s.revision===row.revision,
+        valid_for_plan:context._plan_basis===basis,validated_revision:row.revision};delete result.context_json;return result;
     });
     return value;
   }
@@ -123,7 +129,8 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow}) {
     if(!['pilot_review','departure_notam','destination_notam','obstacle_review'].includes(kind)||!['reviewed_no_conflict','conflict','reviewed_restriction'].includes(outcome)||!context||typeof context!=='object'||Array.isArray(context)||JSON.stringify(context).length>64000)
       return res.status(400).json({ok:false,error:'INVALID_SIGNOFF'});
     // Signer, timestamp and revision come from authenticated server state.
-    db.prepare('INSERT INTO mission_signoffs VALUES(?,?,?,?,?,?,?,?)').run(id('sig'),row.id,row.revision,req.flightopsSession.user_id,kind,outcome,JSON.stringify(context),isoNow());
+    const trustedContext={...context,_plan_basis:reviewBasis(JSON.parse(row.payload_json))};
+    db.prepare('INSERT INTO mission_signoffs VALUES(?,?,?,?,?,?,?,?)').run(id('sig'),row.id,row.revision,req.flightopsSession.user_id,kind,outcome,JSON.stringify(trustedContext),isoNow());
     return reply(req,res,row,201);
   }));
 };
