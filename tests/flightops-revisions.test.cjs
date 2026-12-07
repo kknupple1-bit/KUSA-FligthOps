@@ -142,7 +142,7 @@ test('aircraft-scoped missions, concurrency, revision history and individual sig
  }finally{await new Promise(resolve=>server.close(resolve));db.close();}
 });
 
-test('NOTAM review clears only the signing pilot and snapshot; hard stops remain',()=>{
+test('unsynced personal review remains pilot-bound; runway hard stops remain',()=>{
  const review=fs.readFileSync(path.join(root,'public/mission-review.js'),'utf8');
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{value:id==='dep'?'KBPT':'',textContent:'',className:''});return elements.get(id);};
  const c=vm.createContext({$,document:{getElementById:$},console,window:{currentMissionMeta:{id:'local'}},cloudSyncUser:{id:'pilot-a'},
@@ -185,8 +185,12 @@ test('server-backed review carry-forward requires the signing pilot, exact conte
  const run=()=>!!vm.runInContext('currentIndividualReview("departure_notam",context)',c);
  assert.equal(run(),true);s.user_id='pilot-b';assert.equal(run(),false);s.user_id='pilot-a';s.validated_revision=1;assert.equal(run(),false);s.validated_revision=2;s.valid_for_plan=false;assert.equal(run(),false);s.valid_for_plan=true;s.context.runway='04';assert.equal(run(),false);
  s.context.runway='22';s.user_id='pilot-b';s.display_name='Synthetic Copilot';
+ assert.equal(!!vm.runInContext('currentCrewReview("departure_notam",context)',c),true,'stored crew review is available without copying personal identity');
  assert.match(vm.runInContext('missionCrewReviewNotice("departure_notam",context)',c),/Synthetic Copilot.*Your own acknowledgment is separate/);
  assert.equal(run(),false,'crew history must never become the signed-in pilot acknowledgment');
+ record.server_signoffs.push({...s,user_id:'pilot-a',revision:2,outcome:'conflict'});
+ assert.equal(vm.runInContext('currentCrewReview("departure_notam",context).outcome',c),'conflict','a current crew conflict cannot be cleared by a different pilot no-conflict review');
+ record.server_signoffs.pop();
  s.valid_for_plan=false;assert.equal(vm.runInContext('missionCrewReviewNotice("departure_notam",context)',c),'','changed-plan crew reviews are not presented as current');
 });
 
@@ -213,4 +217,18 @@ test('shared draft restores only valid current-day manual weather inputs',()=>{
  c.date='2020-01-01';assert.equal(run().dep.mode,'LIVE');c.date=date;
  c.state.manual_weather.dep.entered_at='2020-01-01T12:00:00Z';assert.equal(run().dep.mode,'LIVE');
  c.state.manual_weather.dep.entered_at=now.toISOString();c.state.manual_weather.dep.manual_values.oat=null;assert.equal(run().dep.mode,'LIVE');
+});
+
+test('shared fuel checks restore recorded crew state only for matching saved inputs',()=>{
+ const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{value:'',checked:false});return elements.get(id);};
+ const c=vm.createContext({$,console,currentTripDate:()=> '2026-12-06',updateFOBVerifyLabel(){},f9UpdateFOBVerificationUI(){}});vm.runInContext(fn('restoreCrewFuelChecks'),c);
+ c.state={trip_date:'2026-12-06',fob_lb:9000,mission_fuel_lb:3000,taxi_fuel_lb:200,fob_verified:true,low_fuel_confirmed:true};
+ $('fuel').value='9000';$('missionFuel').value='3000';$('taxiFuel').value='200';
+ const run=fromDraft=>vm.runInContext('restoreCrewFuelChecks(state,'+fromDraft+')',c);
+ run(true);assert($('fobVerified').checked);assert($('lowFuelConfirm').checked);
+ run(false);assert(!$('fobVerified').checked,'new trips never inherit verification');
+ $('fuel').value='8000';run(true);assert(!$('fobVerified').checked);assert(!$('lowFuelConfirm').checked);
+ $('fuel').value='9000';c.state.trip_date='2026-12-05';run(true);assert(!$('fobVerified').checked);
+ c.state={trip_date:'2026-12-06',f900b:{fob_lb:15000,fob_verified:true}};$('f9mFOB').value='15000';run(true);assert($('f9mFOBVerified').checked);
+ c.state.f900b.fob_verified=false;run(true);assert(!$('f9mFOBVerified').checked,'an unchecked source never turns into a verification');
 });

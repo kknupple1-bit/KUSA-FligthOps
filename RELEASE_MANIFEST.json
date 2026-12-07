@@ -387,8 +387,8 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 726577,
-      "sha256": "aacfb7ce70b30e5f7eb1c95d33e5033d190e5f92c230dc3b040ac2635ef6262d"
+      "size_bytes": 729676,
+      "sha256": "62dd21c0a9eef1fa59824560d78653fdf7518a21f932810a2c49de582eeaf8dc"
     },
     {
       "path": "public/invite.html",
@@ -407,8 +407,8 @@
     },
     {
       "path": "public/mission-review.js",
-      "size_bytes": 23728,
-      "sha256": "c41bbc0805ee6c31eaaa577a6f4e3ad0f4b8f97ef445ad01b672a764e1dc779f"
+      "size_bytes": 25574,
+      "sha256": "52d7232a2f9ea9af3a7f722ed4e6714ee634a337f906d8ea6404a2fc906e9b46"
     },
     {
       "path": "public/numeric-entry.css",
