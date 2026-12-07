@@ -23,7 +23,7 @@ function device(base, cookie) {
     setItem(key,value){if(api.storageFailure?.(key))throw new Error('Simulated storage quota');memory.set(key,String(value));},
     removeItem:key=>memory.delete(key)};
   const element = id => {if(!elements.has(id))elements.set(id,{textContent:'',className:'',disabled:false,style:{display:id==='archiveView'?'block':'none'}});return elements.get(id);};
-  const context = vm.createContext({console:{warn(){}},crypto,navigator:{onLine:true},localStorage,
+  const context = vm.createContext({console:{warn(){}},crypto,KUSAReviewBasis:require('../public/review-basis'),navigator:{onLine:true},localStorage,
     window:{currentMissionMeta:null,addEventListener:(event,fn)=>hooks.set(event,fn)},
     document:{hidden:false,addEventListener:(event,fn)=>hooks.set(event,fn)},
     setTimeout(fn){scheduled.push(fn);return scheduled.length;},clearTimeout(){},setInterval(){},
@@ -105,6 +105,17 @@ test('Flight Plans Refresh and cross-device draft/archive continuity', {timeout:
       assert.equal(conflict.state.marker,'phone pending edit');assert.equal(conflict.server_sync_state,'conflict');
       const writes=phone.calls.filter(c=>c.method!=='GET').length;await phone.run('refreshFlightPlans()');
       assert.equal(phone.calls.filter(c=>c.method!=='GET').length,writes,'Conflict is not retried over the remote plan');
+    });
+    await t.test('queued unchanged plan adopts another device refresh metadata without a conflict',async()=>{
+      const a=record('metadata-refresh');a.state.departure_notam_state={status:'CHECKED',checked_at:'old'};
+      ipad.putDraft(a);ipad.queue(a.id);await ipad.run('refreshFlightPlans()');await phone.run('refreshFlightPlans()');
+      const b=phone.drafts().find(r=>r.id===a.id);b.state.departure_notam_state.checked_at='new';phone.putDraft(b);phone.queue(b.id);await phone.run('refreshFlightPlans()');
+      const remote=phone.drafts().find(r=>r.id===a.id);ipad.queue(a.id);await ipad.run('refreshFlightPlans()');
+      const synced=ipad.drafts().find(r=>r.id===a.id);assert.equal(synced.server_sync_state,'synced');assert.equal(synced.server_revision,remote.server_revision);
+      const pending={...synced,state:{...synced.state,fuel:7000}};ipad.putDraft(pending);ipad.queue(a.id);
+      remote.state.fuel=6000;phone.putDraft(remote);phone.queue(a.id);await phone.run('refreshFlightPlans()');await ipad.run('refreshFlightPlans()');
+      assert.equal(ipad.drafts().find(r=>r.id===a.id).server_sync_state,'conflict','real conflicting fuel edits still require resolution');
+      assert.equal(ipad.drafts().find(r=>r.id===a.id).state.fuel,7000,'local edit is retained');
     });
     await t.test('download failure does not replace local lists with empty server data',async()=>{
       const before={drafts:phone.drafts(),archive:phone.archive()};

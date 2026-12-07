@@ -1499,7 +1499,7 @@ canvas,svg,img{max-width:100%}
 <div class="row" style="margin-top:10px">
 <div><label>Fuel on Board (FOB) lb</label><input inputmode="numeric" enterkeyhint="done" id="fuel" max="15514" min="0" oninput="resetFuelVerification();resetLowFuelConfirmation();recalculate()" type="number" value="0"/><div class="small" id="fobVerifyNote"></div></div>
 <div><label>Trip Fuel Burn lb (excludes taxi)</label><input inputmode="numeric" enterkeyhint="done" id="missionFuel" max="15514" min="0" oninput="resetLowFuelConfirmation();recalculate()" type="number" value="0"/></div>
-<div><label>Taxi Fuel lb</label><input inputmode="numeric" enterkeyhint="done" id="taxiFuel" min="0" oninput="recalculate()" type="number" value="200"/></div>
+<div><label>Taxi Fuel lb</label><input inputmode="numeric" enterkeyhint="done" id="taxiFuel" min="0" oninput="resetLowFuelConfirmation();recalculate()" type="number" value="200"/></div>
 <div><label>Emer. Return Fuel Burn lb</label><input inputmode="numeric" enterkeyhint="done" id="emerReturnBurn" min="0" oninput="recalculate()" type="number" value="500"/></div>
 </div>
 <div class="row" style="margin-top:10px">
@@ -1513,7 +1513,7 @@ canvas,svg,img{max-width:100%}
 <input id="fobVerified" onchange="recalculate()" style="width:auto;transform:scale(1.25)" type="checkbox"/>
 <div>
 <b id="fobVerifyLabel">FOB NOT VERIFIED</b>
-<div class="small">Verify the entered Fuel on Board after confirming the mission inputs.</div>
+<div class="small">Shared crew check for this trip. Verify actual fuel; the saved check stays recorded until fuel or trip date changes.</div>
 </div>
 </div>
 </div>
@@ -2559,7 +2559,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <label>Fuel Verification — Deliberate Safety Check</label>
 <div class="wx" id="f9mFOBVerifyBox" style="min-height:58px;display:flex;align-items:center;gap:10px;border:2px solid #6a5b28">
 <input id="f9mFOBVerified" onchange="f9FOBVerificationChanged()" style="width:auto;transform:scale(1.25)" type="checkbox"/>
-<div><b class="warn" id="f9mFOBVerifyText">FOB NOT VERIFIED</b><div class="small">Verify the entered Fuel on Board after confirming the mission inputs.</div></div>
+<div><b class="warn" id="f9mFOBVerifyText">FOB NOT VERIFIED</b><div class="small">Shared crew check for this trip. Verify actual fuel; the saved check stays recorded until fuel or trip date changes.</div></div>
 </div>
 </div>
 </div>
@@ -4826,7 +4826,7 @@ function updateFOBVerifyLabel(){
  else{e.textContent="FOB NOT VERIFIED";e.className="warn";}
 }
 function markDraftFOBReverify(){
- if($("fobVerified"))$("fobVerified").checked=false;
+ if($("fobVerified")?.checked){updateFOBVerifyLabel();return;}
  const e=$("fobVerifyLabel"),n=$("fobVerifyNote");
  if(e){e.textContent="FOB NOT VERIFIED";e.className="warn";}
  if(n){n.textContent="";n.className="small";}
@@ -5061,6 +5061,7 @@ function activeTripDateChanged(sourceId){
  if(next===prev){syncActiveTripDateInputs();return;}
  window.currentMissionMeta.trip_date=next;
  window.currentMissionMeta.trip_number=allocateTripNumber(next);
+ resetFuelVerification();resetLowFuelConfirmation();if($('f9mFOBVerified'))$('f9mFOBVerified').checked=false;
  syncActiveTripDateInputs();
  recalculate();updateToldCard();scheduleDraftSave();
 }
@@ -5300,6 +5301,16 @@ async function syncOneMissionQueueItem(item){
       const current=(await check.json()).mission;
       if(!current.permissions?.write)throw Object.assign(new Error("MISSION_READ_ONLY"),{code:"MISSION_READ_ONLY",status:403});
       rec.server_access_user_id=user.id;
+      if(item.action==='upsert'&&current.status==='draft'&&Number(current.revision)>Number(rec.server_revision||0)&&typeof KUSAReviewBasis!=='undefined'){
+        const sent=serverPayloadForRecord(rec),comparison={...sent};if(current.payload.foreflight_import)comparison.foreflight_import=current.payload.foreflight_import;
+        const flags=p=>[p.state?.fob_verified===true,p.state?.low_fuel_confirmed===true,p.state?.f900b?.fob_verified===true];
+        const sameIdentity=(current.trip_number||'')===(rec.trip_number||'')&&(current.mission_date||'')===(rec.trip_date||'');
+        if(sameIdentity&&KUSAReviewBasis.planKey(comparison)===KUSAReviewBasis.planKey(current.payload)&&JSON.stringify(flags(comparison))===JSON.stringify(flags(current.payload))){
+          const latest=findLocalMissionRecord(rec.id),changed=latest&&JSON.stringify(serverPayloadForRecord(latest))!==JSON.stringify(sent);
+          updateLocalMissionRecord(rec.id,{server_revision:current.revision,server_signoffs:current.signoffs||[],server_synced_at:new Date().toISOString(),server_sync_state:changed?'queued':'synced',server_sync_error:null});
+          return {done:true};
+        }
+      }
     }
     if(rec.server_owner_user_id&&rec.server_owner_user_id!==user.id&&rec.server_access_user_id!==user.id){
       if(item.action==="delete"){removeDeletedLocalMission(rec);return {done:true};}
@@ -5432,9 +5443,12 @@ async function hydrateCloudDrafts({render=false}={}){
       const sameIdentity=['trip_number','trip_date','dep','dest','alt','aircraft'].every(k=>(existing[k]||'')===(cloud[k]||''));
       if(sameIdentity&&KUSAReviewBasis.planKey(localPayload)===KUSAReviewBasis.planKey(sm.payload)){
         // A co-pilot's review/verification bookkeeping can advance the revision
-        // without changing this open plan. Keep local deliberate checkboxes.
+        // without changing this open plan. Restore the saved shared crew checks.
         existing.server_revision=cloud.server_revision;existing.server_signoffs=cloud.server_signoffs;existing.server_synced_at=cloud.server_synced_at;
+        if(existing.state?.f900b&&cloud.state?.f900b)existing.state.f900b.fob_verified=cloud.state.f900b.fob_verified;
+        else if(existing.state){existing.state.fob_verified=cloud.state.fob_verified;existing.state.low_fuel_confirmed=cloud.state.low_fuel_confirmed;}
         window.currentMissionMeta.server_revision=cloud.server_revision;
+        if(typeof restoreCrewFuelChecks==='function'){restoreCrewFuelChecks(cloud.state,true);if(typeof recalculate==='function')recalculate();}
         continue;
       }
     }
@@ -5554,6 +5568,14 @@ function manualWeatherForDraftResume(state,date){
  }
  return result;
 }
+function restoreCrewFuelChecks(state,fromDraft){
+ const f9=!!state.f900b,f=state.f900b||state,cb=$(f9?'f9mFOBVerified':'fobVerified');
+ const fuel=Number($(f9?'f9mFOB':'fuel')?.value),saved=Number(f.fob_lb??f.wb?.fuel_lb);
+ const same=fromDraft&&(!state.trip_date||state.trip_date===currentTripDate())&&Number.isFinite(saved)&&saved>0&&fuel===saved;
+ if(cb)cb.checked=!!same&&f.fob_verified===true;
+ if(!f9&&$('lowFuelConfirm'))$('lowFuelConfirm').checked=!!same&&Number($('missionFuel')?.value)===Number(state.mission_fuel_lb)&&Number($('taxiFuel')?.value)===Number(state.taxi_fuel_lb)&&state.low_fuel_confirmed===true;
+ if(f9)f9UpdateFOBVerificationUI();else updateFOBVerifyLabel();
+}
 function updateOfflineReadiness(){
   const el=$("offlineMissionReadiness");
   if(!el)return;
@@ -5630,10 +5652,10 @@ async function restoreF900BFlightPlan(record,opts={}){
  const newId=opts.newCopy?newMissionId():(record.id||newMissionId());
  window.currentMissionMeta={id:newId,trip_number:record.trip_number||allocateTripNumber(record.trip_date||state.trip_date||(opts.newCopy?localISODate(new Date()):(record.started_at||new Date()))),trip_date:record.trip_date||state.trip_date||localISODate(new Date()),leg_number:record.leg_number||1,aircraft:"F900B",registration:record.registration||state.registration||aircraftRegistration("F900B"),note:state.note||record.note||"",started_at:opts.newCopy?new Date().toISOString():(record.started_at||new Date().toISOString()),completed:false,reopened_from_draft:!!opts.fromDraft,imported_editable_copy:!!opts.newCopy,server_mission_id:opts.newCopy?null:(record.server_mission_id||null),server_revision:opts.newCopy?null:(record.server_revision||null),server_sync_state:opts.newCopy?null:(record.server_sync_state||null)};syncActiveTripDateInputs();
  if($("homeAircraft"))$("homeAircraft").value="F900B";
+ restoreCrewFuelChecks(state,!!opts.fromDraft);
  showPlatformView("ops");
  f9UpdateFOBVerificationUI();
- // v5.25.86 — draft resume always requires a fresh, deliberate FOB verification.
- if(opts.fromDraft&&$("f9mFOBVerifyText")){const e=$("f9mFOBVerifyText");e.textContent="FOB NOT VERIFIED";e.className="warn";}
+ // Shared draft fuel checks retain their recorded state for unchanged inputs.
  window.__offlineMissionRestorePackage=state.offline_mission_package?.data?state.offline_mission_package:null;
  await f9LoadOperationalData(true);
  window.__offlineMissionRestorePackage=null;
@@ -6190,6 +6212,7 @@ note:s.note||record.note||"",
  };
  if($("homeAircraft"))$("homeAircraft").value=window.currentMissionMeta.aircraft;
 
+ restoreCrewFuelChecks(s,!!opts.fromDraft);
  // Establish the restored fuel quantity and re-verification state before the Mission view becomes visible.
  // This prevents a stale zero-FOB error from flashing while the draft is hydrating.
  recalculate();updateFOBVerifyLabel();
@@ -6374,10 +6397,8 @@ async function openDraftFlightPlan(i){
  const s=m.state||{};
  // Fresh mission weather is controlling after reopen; do not restore stale source labels.
  loadManualWeatherForm();
- // v5.25.86 — reopening a draft restores fuel quantities but NEVER a prior pilot verification.
- // The aircraft fuel state may have changed since the draft was saved, so both fuel-related confirmations must be deliberate again.
- if($("fobVerified"))$("fobVerified").checked=false;
- if($("lowFuelConfirm"))$("lowFuelConfirm").checked=false;
+ // Crew fuel checks were restored with the saved quantities above. Opening a
+ // shared draft is not a new fuel-verification event or another pilot's signoff.
  markDraftFOBReverify();
  window.currentMissionMeta={id:m.id||newMissionId(),trip_number:m.trip_number||allocateTripNumber(m.trip_date||m.state?.trip_date||m.started_at||new Date()),trip_date:m.trip_date||m.state?.trip_date||localISODate(new Date()),leg_number:m.leg_number||1,aircraft:m.aircraft||"N33AP",note:m.note||"",started_at:m.started_at||new Date().toISOString(),completed:false,reopened_from_draft:true,server_mission_id:m.server_mission_id||null,server_revision:m.server_revision||null,server_sync_state:m.server_sync_state||null};syncActiveTripDateInputs();
  updateWeatherSourceBadges();recalculate();updateToldCard();saveCurrentDraft();showPlatformView("ops");
@@ -8471,7 +8492,9 @@ function obstacleBaselineClimbReady(){
 function effectiveObstacleReview(){
  const auto=departureObstacleReview||{status:"NOT_CHECKED",items:[]};
  const disposition=$("perfObs")?.value||"";
- const pilot=disposition==="false"||individualObstacleDisposition()?disposition:"";
+ const crew=typeof currentCrewReview==='function'?currentCrewReview('obstacle_review',missionNotamContext('dep')):null;
+ const own=disposition==="false"||individualObstacleDisposition()?disposition:"";
+ const pilot=crew?.outcome==='conflict'||own==='false'?'false':crew?'true':own;
  const baselineClimbReady=obstacleBaselineClimbReady();
  if(pilot==="false")return {state:"CONFLICT",auto,pilotReviewed:true,cleared:false,manualReviewRequired:true,baselineClimbReady};
  if(!["REVIEWED","FLAGGED","UNAVAILABLE"].includes(auto.status))return {state:"PENDING",auto,pilotReviewed:false,cleared:false,manualReviewRequired:false,baselineClimbReady};
@@ -9144,6 +9167,16 @@ async function restoreRefreshContext(){
        f9MirrorRunways();applyRefreshControls(context);
        if(context.view==='told'||context.view==='f900b')syncF900BTOLDToMission();
        await refreshF900BMission();f9UpdateFOBVerificationUI();
+     }
+     // A request interrupted by reload has no worker left to finish it. Retry
+     // incomplete lookups rather than restoring CHECKING forever. Existing
+     // server reviews are matched against the returned notices, not discarded.
+     if(navigator.onLine&&missionData&&activeAircraftCode()!=='F900B'){
+       const pending=['CHECKING','NOT_CHECKED','UNAVAILABLE'];
+       await Promise.allSettled([
+         pending.includes(departureNotams.status)?refreshDepartureNotams(true):Promise.resolve(),
+         pending.includes(currentNotams.status)?refreshNotams():Promise.resolve()
+       ]);
      }
      updateToldCard();
      showPlatformView(context.view||missionViewForAircraft(activeAircraftCode()));
