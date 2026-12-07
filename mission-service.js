@@ -28,10 +28,23 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow}) {
     value.registration=db.prepare('SELECT registration FROM aircraft WHERE id=?').get(row.aircraft_id).registration;
     value.scope='aircraft';value.permissions=permissions(user,row);
     const basis=reviewBasis(value.payload);
+    const historicalBasis=new Map();
+    function validReviewBasis(signoff,context){
+      if(context._plan_basis===basis)return true;
+      // Re-evaluate authenticated, server-stamped legacy reviews against their
+      // immutable revision when canonical metadata rules improve. No signoff is
+      // invented, copied to a different pilot, or detached from its original plan.
+      if(!/^[a-f0-9]{64}$/.test(context._plan_basis||''))return false;
+      if(!historicalBasis.has(signoff.revision)){
+        const original=db.prepare('SELECT payload_json FROM mission_revisions WHERE mission_id=? AND revision=?').get(row.id,signoff.revision);
+        historicalBasis.set(signoff.revision,original?reviewBasis(JSON.parse(original.payload_json)):null);
+      }
+      return historicalBasis.get(signoff.revision)===basis;
+    }
     value.signoffs=db.prepare(`SELECT s.*,u.display_name FROM mission_signoffs s JOIN users u ON u.id=s.user_id WHERE mission_id=? ORDER BY created_at,id`).all(row.id).map(s=>{
       const context=JSON.parse(s.context_json);
       const result={...s,context,current:s.revision===row.revision,
-        valid_for_plan:context._plan_basis===basis,validated_revision:row.revision};delete result.context_json;return result;
+        valid_for_plan:validReviewBasis(s,context),validated_revision:row.revision};delete result.context_json;return result;
     });
     return value;
   }

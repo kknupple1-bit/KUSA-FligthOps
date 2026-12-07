@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
-  "build": "5.26.45",
-  "release": "5.26.45-deployment.1",
+  "build": "5.26.46",
+  "release": "5.26.46-deployment.1",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -32,18 +32,18 @@
     },
     {
       "path": "mission-service.js",
-      "size_bytes": 10701,
-      "sha256": "d4c83afb716d54a039fa826b8de6ce7689cf9bda6dc9bd693718a9a34281de5c"
+      "size_bytes": 11528,
+      "sha256": "58bf313a55f6d8dad084df2e0ff4af2c8a68fdd7dfd7863305550d50f5e8ea22"
     },
     {
       "path": "package-lock.json",
       "size_bytes": 40620,
-      "sha256": "1a1762e2fa086d24a48f248118a395603933b145a1cef1e4fe56a0d910427a52"
+      "sha256": "dcb86f13b5bdbc67025d4a26fd7f16e9338a2c2cc1cb8e43cfd4846e51cfa1fe"
     },
     {
       "path": "package.json",
       "size_bytes": 2557,
-      "sha256": "2c98892382818e71379f6aca540de2397e40101860cd725f4f5f08c915f56255"
+      "sha256": "fcbad8d9de41a56a57a4735d99310568639a208c580e7905f9c52c44a0d85099"
     },
     {
       "path": "platform.js",
@@ -53,12 +53,12 @@
     {
       "path": "public/account.html",
       "size_bytes": 10134,
-      "sha256": "15a0271424f7daf9f947f3db6ec043992c821352526854abf87c8c415dbacca7"
+      "sha256": "758a9dd670a6febb777536a61d6c66466dc9dd8170d08aaca38a019bc9f09603"
     },
     {
       "path": "public/admin-users.html",
       "size_bytes": 14703,
-      "sha256": "9260e4c70b36d1a661a4e35c6bb3f73757b1d60c6f5c5878dc91ccb0665aca82"
+      "sha256": "f5b5af37d7acb81e523746e4ec964a5b1e83cdd01ab6e8e58003f11c1365590e"
     },
     {
       "path": "public/airport-names.js",
@@ -338,7 +338,7 @@
     {
       "path": "public/foreflight.html",
       "size_bytes": 8664,
-      "sha256": "131f420da46f0f61439a1340c5720698a4b5e083cb18b7c63cc71d1faf65a34a"
+      "sha256": "ba652427ccbafec28b5bb9441efcb3bf6937e052e3fa5d1d9af76ea2455ab821"
     },
     {
       "path": "public/foreflight.js",
@@ -387,13 +387,13 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 723752,
-      "sha256": "1d11d0848dd18018ef42f5bc9018f9b9961ea0b5a86635870081122427b444cf"
+      "size_bytes": 726577,
+      "sha256": "aacfb7ce70b30e5f7eb1c95d33e5033d190e5f92c230dc3b040ac2635ef6262d"
     },
     {
       "path": "public/invite.html",
       "size_bytes": 7414,
-      "sha256": "bb4c6e60159038b4a0cc570273966a0165528051a42e75ed805d5032e0162e72"
+      "sha256": "9530b49aa0e7df503ec3f94b92824e346557a351e73f0f17399b04c80013c5c3"
     },
     {
       "path": "public/manifest.webmanifest",
@@ -407,8 +407,8 @@
     },
     {
       "path": "public/mission-review.js",
-      "size_bytes": 22651,
-      "sha256": "6af2d901bd75c9900bcd3575282d18e6555201d3fc032a627c76e1ff429c6090"
+      "size_bytes": 23728,
+      "sha256": "c41bbc0805ee6c31eaaa577a6f4e3ad0f4b8f97ef445ad01b672a764e1dc779f"
     },
     {
       "path": "public/numeric-entry.css",
@@ -423,17 +423,17 @@
     {
       "path": "public/reset-password.html",
       "size_bytes": 4736,
-      "sha256": "08fbb009d7c8be66e7b53eab8165507420a3b8a88ed21feb50555b133abd4a0b"
+      "sha256": "15c7a9e163723f32d277cfa56be7ba004eb5077dec6433e4dab6ecc76c7e8fe4"
     },
     {
       "path": "public/review-basis.js",
-      "size_bytes": 2359,
-      "sha256": "f65ac415bdcf097a6372c97ca2aba2c765c9bba815bf52d424fb7b1f6ad75722"
+      "size_bytes": 3032,
+      "sha256": "97d8bfc60afeed46a5d1d23f4995bc10a18e3cd682dca849e1062f07949ca532"
     },
     {
       "path": "public/sw.js",
       "size_bytes": 8643,
-      "sha256": "8849e3cb12d06b0398047ab12973ab98b37d3945d390fa9f5b6991520427708f"
+      "sha256": "3615e0e3688ecca0262f3bad8897ca0c1eb88166edba9a5842e04350176589d9"
     },
     {
       "path": "public/weather-math.js",
@@ -488,7 +488,7 @@
     {
       "path": "server.js",
       "size_bytes": 844703,
-      "sha256": "389af29d46f1d9a5889020aa15f8231f200afd134ffa9609846d98d823784748"
+      "sha256": "8ca70ed0aed932f992b05b59f99f74da55de75cefa047d2289c382c63c1dfb27"
     }
   ]
 }

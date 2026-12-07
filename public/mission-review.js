@@ -20,6 +20,7 @@ function syncMissionNotamGate(id,which){
  document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
   note.className='small '+(error?'bad':review&&!closed&&!unresolved?'ok':'warn');
   note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':previousReviewNotice(kind)+'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
+  const crew=missionCrewReviewNotice(kind,context);if(crew)note.append(document.createTextNode(' '+crew));
   appendTripDateReviewAction(note);
  });
 }
@@ -85,6 +86,16 @@ function previousReviewNotice(kind){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id);
  return (record?.server_signoffs||[]).some(s=>s.user_id===cloudSyncUser?.id&&s.kind===kind)?'Previous review remains in history. Mission inputs or notices changed. Complete fuel, weather and runway inputs, then review the current notices again. ':'';
 }
+function missionCrewReviewNotice(kind,context){
+ const record=findLocalMissionRecord(window.currentMissionMeta?.id),latest=new Map();
+ for(const s of record?.server_signoffs||[]){
+  if(s.user_id===cloudSyncUser?.id||s.kind!==kind||reviewContextKey(s.context||{})!==reviewContextKey(context))continue;
+  if(s.revision!==record.server_revision&&!(s.valid_for_plan===true&&s.validated_revision===record.server_revision))continue;
+  latest.set(s.user_id,s);
+ }
+ if(!latest.size)return '';
+ return 'Saved crew review: '+[...latest.values()].map(s=>(s.display_name||'Authorized pilot')+' — '+(s.outcome==='conflict'?'conflict recorded':s.outcome==='reviewed_restriction'?'restriction reviewed':'review recorded')).join('; ')+'. Your own acknowledgment is separate; another pilot’s signoff is not recorded as yours.';
+}
 function individualObstacleDisposition(){return !!currentIndividualReview('obstacle_review',missionNotamContext('dep'));}
 function missionPilotContext(){return {departure:missionNotamContext('dep'),destination:missionNotamContext('dest')};}
 function missionNotamReviewed(which){
@@ -129,6 +140,7 @@ async function syncMissionBeforeReview(){
  throw new Error('Your draft is still waiting to sync. No review was recorded. Wait for CLOUD SYNCED, then try again.');
 }
 function refreshMissionReviewDisplays(){
+ renderDepartureObstacleReview();
  updateDepartureRunwayAssessment();updateLandingRunwayAssessment();applyLandingRunwayGateToStatus();syncTakeoffSection();updateToldCard();
  if(window.currentMissionMeta?.aircraft==='F900B'){f9UpdateOperationalGate();f9RenderCanonicalParityFields();}
  for(const aircraft of ['f50','f9'])for(const which of ['dep','dest'])syncMissionNotamGate(aircraft+'Canon'+(which==='dep'?'Dep':'Dest')+'Notam',which);
@@ -167,6 +179,7 @@ function syncObstacleReviewFeedback(){
  if(!saving)control.value=review?(review.outcome==='conflict'?'false':'true'):(control.value==='false'?'false':'');
  control.disabled=saving;note.className='small '+(error||review?.outcome==='conflict'?'bad':review?'ok':'warn');
  note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
+ const crew=missionCrewReviewNotice('obstacle_review',context);if(crew)note.append(document.createTextNode(' '+crew));
  appendTripDateReviewAction(note);
 }
 async function retryDepartureNotamReview(){

@@ -106,6 +106,12 @@ test('aircraft-scoped missions, concurrency, revision history and individual sig
    assert.notEqual(signed.signoffs[0].context._plan_basis,'forged');assert.equal(signed.signoffs[0].valid_for_plan,true);
    const preserved=(await api('pilot-a','/'+fresh.id,'PUT',{expected_revision:1,payload:{...fresh.payload,state:{fuel:9000,fob_verified:true},archive_summary:'Recalculated'}})).mission;
    assert.equal(preserved.revision,2);assert.equal(preserved.signoffs[0].revision,1);assert.equal(preserved.signoffs[0].current,false);assert.equal(preserved.signoffs[0].valid_for_plan,true);assert.equal(preserved.signoffs[0].validated_revision,2);
+   // Simulate a server-stamped digest from an older canonicalization version.
+   const legacy={...preserved.signoffs[0].context,_plan_basis:'a'.repeat(64)};
+   db.prepare('UPDATE mission_signoffs SET context_json=? WHERE id=?').run(JSON.stringify(legacy),preserved.signoffs[0].id);
+   const recovered=(await api('pilot-b','/'+fresh.id)).mission;
+   assert.equal(recovered.signoffs[0].valid_for_plan,true,'immutable original revision validates an older server-stamped digest');
+   assert.equal(recovered.signoffs[0].user_id,'pilot-a','co-pilot sees original signer, never an inherited signoff');
    const changed=(await api('pilot-a','/'+fresh.id,'PUT',{expected_revision:2,payload:{...fresh.payload,state:{fuel:8000,fob_verified:true}}})).mission;
    assert.equal(changed.signoffs[0].valid_for_plan,false);assert.equal(changed.signoffs[0].user_id,'pilot-a');
    // Keep this separate test mission out of the legacy list/deletion assertions.
@@ -178,4 +184,33 @@ test('server-backed review carry-forward requires the signing pilot, exact conte
  const s={kind:'departure_notam',user_id:'pilot-a',revision:1,validated_revision:2,valid_for_plan:true,context:{...c.context,checked_at:'old',_plan_basis:'server'}};record.server_signoffs=[s];
  const run=()=>!!vm.runInContext('currentIndividualReview("departure_notam",context)',c);
  assert.equal(run(),true);s.user_id='pilot-b';assert.equal(run(),false);s.user_id='pilot-a';s.validated_revision=1;assert.equal(run(),false);s.validated_revision=2;s.valid_for_plan=false;assert.equal(run(),false);s.valid_for_plan=true;s.context.runway='04';assert.equal(run(),false);
+ s.context.runway='22';s.user_id='pilot-b';s.display_name='Synthetic Copilot';
+ assert.match(vm.runInContext('missionCrewReviewNotice("departure_notam",context)',c),/Synthetic Copilot.*Your own acknowledgment is separate/);
+ assert.equal(run(),false,'crew history must never become the signed-in pilot acknowledgment');
+ s.valid_for_plan=false;assert.equal(vm.runInContext('missionCrewReviewNotice("departure_notam",context)',c),'','changed-plan crew reviews are not presented as current');
+});
+
+test('review identity ignores inactive aircraft and noncontrolling refresh metadata only',()=>{
+ const {planKey,contextKey}=require('../public/review-basis');
+ const state={aircraft:'N33AP',fob_lb:9000,manual_weather:{dep:{mode:'MANUAL',applied:true,entered_at:'old',manual_values:{oat:18,pa:800},live:{metar:{temp_c:10}}}},offline_mission_package:{data:{departure:{icao:'KAIZ',runway_source:'faa_nasr_live',runways:[{runway_id:'22',length_ft:6497}],metar:{manual:true,temp_c:18}}}}};
+ const refreshed=structuredClone(state);refreshed.manual_weather.dep.live.metar.temp_c=12;refreshed.offline_mission_package.data.departure.runway_source='packaged';
+ assert.equal(planKey({state}),planKey({state:refreshed}));
+ const legacy=structuredClone(state),legacyRefresh=structuredClone(refreshed);delete legacy.offline_mission_package;delete legacyRefresh.offline_mission_package;
+ assert.notEqual(planKey({state:legacy}),planKey({state:legacyRefresh}),'without an effective report, retain the available weather evidence');
+ const context={operating_inputs:state,inputs:{fuel:'9000',toAntiIce:'OFF',f9mFOB:'0'}};
+ assert.equal(contextKey(context),contextKey({...context,operating_inputs:refreshed,inputs:{...context.inputs,f9mFOB:'15000'}}));
+ assert.notEqual(contextKey(context),contextKey({...context,inputs:{...context.inputs,toAntiIce:'ON'}}));
+ const changed=structuredClone(refreshed);changed.manual_weather.dep.manual_values.oat=0;assert.notEqual(planKey({state}),planKey({state:changed}));
+ changed.offline_mission_package.data.departure.runways[0].length_ft=5000;assert.notEqual(planKey({state}),planKey({state:changed}));
+});
+
+test('shared draft restores only valid current-day manual weather inputs',()=>{
+ const c=vm.createContext({console});vm.runInContext(fn('localISODate')+fn('manualWeatherForDraftResume'),c);
+ const now=new Date(),date=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+ c.date=date;c.state={manual_weather:{dep:{mode:'MANUAL',applied:true,entered_at:now.toISOString(),manual_values:{oat:0,pa:0},note:'Synthetic source'}}};
+ const run=()=>vm.runInContext('manualWeatherForDraftResume(state,date)',c);
+ assert.equal(run().dep.mode,'MANUAL');assert.equal(run().dep.manual_values.oat,0);assert.equal(run().dest.mode,'LIVE');
+ c.date='2020-01-01';assert.equal(run().dep.mode,'LIVE');c.date=date;
+ c.state.manual_weather.dep.entered_at='2020-01-01T12:00:00Z';assert.equal(run().dep.mode,'LIVE');
+ c.state.manual_weather.dep.entered_at=now.toISOString();c.state.manual_weather.dep.manual_values.oat=null;assert.equal(run().dep.mode,'LIVE');
 });
