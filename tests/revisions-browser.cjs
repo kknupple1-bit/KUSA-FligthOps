@@ -173,7 +173,8 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.evaluate(()=>captureF900BPlanState().manual_weather.dep.manual_values.oat),0,'900B draft captures actual manual values');
   await page.evaluate(()=>restoreF900BFlightPlan(f900bDraftRecord(),{fromDraft:true}));await page.waitForLoadState('networkidle');
   assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B draft resume restores current-day manual inputs');
-  await page.reload();await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.aircraft==='F900B');await page.waitForLoadState('networkidle');
+  await page.waitForFunction(()=>departureNotams.status!=='CHECKING'&&currentNotams.status!=='CHECKING');await page.waitForLoadState('networkidle');
+  await page.reload();await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.aircraft==='F900B'&&!restoringRefreshContext);await page.waitForLoadState('networkidle');
   assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B browser reload restores controlling manual weather');
   // Exercise both route directions with representative loading and synthetic weather/notices.
   notices=[];
@@ -338,7 +339,7 @@ const root=path.resolve(__dirname,'..');
    await page.evaluate(()=>reconcileCloudDrafts());assert.equal(await page.locator('#fobVerified').isChecked(),true,'new deliberate crew verification syncs back without changing quantities');
    await copilot.evaluate(()=>acknowledgeMissionNotams('dep'));await copilot.evaluate(()=>acknowledgeMissionNotams('dest'));
    await copilot.locator('#perfObs').selectOption('true');await copilot.getByText('Obstacle review recorded:',{exact:false}).waitFor();
-   await copilot.reload();await copilot.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.id);await copilot.waitForLoadState('networkidle');
+   await copilot.reload();await copilot.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.id&&!restoringRefreshContext);await copilot.waitForLoadState('networkidle');
    assert.equal(await copilot.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'co-pilot reviews survive their own reload');
    await copilotContext.close();
    await page.evaluate(()=>reconcileCloudDrafts());await page.waitForLoadState('networkidle');
