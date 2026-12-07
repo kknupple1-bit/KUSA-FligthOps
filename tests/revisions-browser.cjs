@@ -23,7 +23,7 @@ const root=path.resolve(__dirname,'..');
   const airport=icao=>({icao,airport:{ident:icao,name:'Synthetic test airport',elevation_ft:0},pressure_altitude_ft:0,density_altitude_ft:0,temperature_c:15,oat_c:15,altimeter_inhg:29.92,
     metar:{raw:`${icao} 151200Z 00000KT 10SM CLR 15/10 A2992`,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
     runways:[{runway_id:'12/30',length_ft:10000,width_ft:150,heading:120,le_ident:'12',he_ident:'30',le_heading_degT:120,he_heading_degT:300,surface:'ASPH',wind_components:{headwind_kt:0,tailwind_kt:0,crosswind_kt:0}}]});
-  await context.route('**/*',async route=>{
+  const mockOperations=async route=>{
    const u=new URL(route.request().url());if(u.origin!==base)return route.abort();
    const json=body=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
    if(u.pathname.endsWith('/signoffs')&&route.request().method()==='POST'){signoffPosts++;if(holdSignoff){holdSignoff=false;signoffStarted?.();await heldSignoff;}}
@@ -37,7 +37,8 @@ const root=path.resolve(__dirname,'..');
    if(u.pathname==='/api/notams')return json({ok:true,source:'SYNTHETIC TEST',items:notices,checked_at:noticeTime});
    if(u.pathname.startsWith('/api/notams/'))return json({ok:true,connected:true,configured:true,authenticated:true,status:'ONLINE',source:'SYNTHETIC TEST'});
    return route.continue();
-  });
+  };
+  await context.route('**/*',mockOperations);
   const page=await context.newPage(),errors=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',async d=>{dialogs.push(d.message());await d.accept();});
   await page.goto(base);await page.waitForFunction(()=>typeof startNewTrip==='function'&&typeof missionNotamReviewed==='function');
   await page.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
@@ -167,6 +168,13 @@ const root=path.resolve(__dirname,'..');
   assert.match(await page.locator('#f9TakeoffHeadingAirportName').innerText(),/Synthetic/);
   assert.match(await page.locator('#f9LandingHeadingAirportName').innerText(),/Synthetic/);
   assert.deepEqual(errors,[],'no uncaught runtime errors in either aircraft');
+  await page.evaluate(async()=>{$('f9ManualWxTarget').value='dep';$('f9ManualWxMode').value='MANUAL';f9ManualWeatherModeChanged();$('f9ManualWxOAT').value='0';$('f9ManualWxPA').value='0';await f9ApplyManualWeather();await f9LoadOperationalData(true);});
+  assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B operational refresh retains controlling manual weather');
+  assert.equal(await page.evaluate(()=>captureF900BPlanState().manual_weather.dep.manual_values.oat),0,'900B draft captures actual manual values');
+  await page.evaluate(()=>restoreF900BFlightPlan(f900bDraftRecord(),{fromDraft:true}));await page.waitForLoadState('networkidle');
+  assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B draft resume restores current-day manual inputs');
+  await page.reload();await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.aircraft==='F900B');await page.waitForLoadState('networkidle');
+  assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B browser reload restores controlling manual weather');
   // Exercise both route directions with representative loading and synthetic weather/notices.
   notices=[];
   for(const trip of [{dep:'KBPT',dest:'T82',fuel:9200,burn:2560,pax:0,bag:150},{dep:'T82',dest:'KBPT',fuel:7000,burn:2500,pax:7,bag:450}]){
@@ -291,6 +299,41 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.evaluate(()=>departureNotams.status==='CHECKED'&&departureObstacleReview.status==='FLAGGED'),true,'both assessments recovered together');
   assert.equal(await page.locator('#fobVerified').isChecked(),true);
   assert.equal(await page.locator('#toldOverall .told-attention-link').count(),0,'same-day synthetic trip has no remaining review gates');
+  // Routine refresh and a full browser reload must retain current reviews.
+  await page.evaluate(async()=>{await refreshToldOperationalData();saveCurrentDraft();await flushMissionSyncQueue();});await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#depWxSourceBadge').innerText(),'MANUAL','routine refresh preserves controlling pilot-entered weather');
+  assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'unchanged refresh retains all three reviews');
+  await page.reload();await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.id);await page.waitForLoadState('networkidle');
+  assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'full reload recovers saved current reviews');
+  assert.equal(await page.locator('#perfObs').inputValue(),'true','saved obstacle disposition is restored from the server review');
+  assert.equal(await page.locator('#fobVerified').isChecked(),true,'unchanged same-session reload retains actual fuel verification');
+  // A second authorized pilot sees the crew record, then records only their own reviews.
+  {
+   const mid=await page.evaluate(()=>window.currentMissionMeta.server_mission_id),{DatabaseSync:ReviewDb}=require('node:sqlite');
+   const seed=new ReviewDb(path.join(temp,'test.sqlite')),assignment=seed.prepare('SELECT organization_id,aircraft_id FROM missions WHERE id=?').get(mid);
+   const now=new Date().toISOString(),pilotPassword=crypto.randomBytes(24).toString('hex'),salt=crypto.randomBytes(16).toString('hex');
+   seed.prepare('INSERT INTO users VALUES(?,?,?,?,?,?,?,?)').run('usr_synthetic_copilot','copilot@flightops.invalid','Synthetic Copilot',salt,crypto.pbkdf2Sync(pilotPassword,salt,210000,32,'sha256').toString('hex'),'active',now,now);
+   seed.prepare('INSERT INTO memberships VALUES(?,?,?,?,?)').run('test-copilot-membership',assignment.organization_id,'usr_synthetic_copilot','pilot',now);
+   seed.prepare('INSERT INTO aircraft_access VALUES(?,?,?,?,?)').run('test-copilot-access',assignment.aircraft_id,'usr_synthetic_copilot','pilot',now);seed.close();
+   const copilotContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+   await copilotContext.route('**/*',mockOperations);
+   assert.equal((await copilotContext.request.post(base+'/api/auth/login',{data:{email:'copilot@flightops.invalid',password:pilotPassword}})).status(),200);
+   const copilot=await copilotContext.newPage();await copilot.goto(base+'/?foreflightMission='+encodeURIComponent(mid));
+   await copilot.waitForFunction(mid=>window.currentMissionMeta?.server_mission_id===mid,mid);await copilot.waitForLoadState('networkidle');
+   assert.equal(await copilot.locator('#depWxSourceBadge').innerText(),'MANUAL','co-pilot gets current-day saved manual inputs, not just a label');
+   assert.equal(await copilot.evaluate(()=>missionNotamReviewed('dep')),false,'one pilot never inherits another pilot signoff');
+   await copilot.evaluate(()=>openMissionGateReview('f50','dep'));
+   assert.match(await copilot.locator('#f50Review_dep [data-notam-review-note="dep"]').innerText(),/Saved crew review:.*Your own acknowledgment is separate/);
+   await copilot.evaluate(()=>acknowledgeMissionNotams('dep'));await copilot.evaluate(()=>acknowledgeMissionNotams('dest'));
+   await copilot.locator('#perfObs').selectOption('true');await copilot.getByText('Obstacle review recorded:',{exact:false}).waitFor();
+   await copilot.reload();await copilot.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.id);await copilot.waitForLoadState('networkidle');
+   assert.equal(await copilot.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'co-pilot reviews survive their own reload');
+   await copilotContext.close();
+   await page.evaluate(()=>reconcileCloudDrafts());await page.waitForLoadState('networkidle');
+   assert.notEqual(await page.evaluate(()=>findLocalMissionRecord(window.currentMissionMeta.id).server_sync_state),'conflict','co-pilot verification metadata does not conflict with an unchanged open plan');
+   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'original pilot reviews survive co-pilot reopen and review');
+   console.log('PASS two pilots on separate device stores: current-day manual data, named crew history, independent acknowledgments, reload recovery and original pilot reviews retained.');
+  }
   // A historical date still withholds operational N1 and links to the date explanation.
   await page.evaluate(()=>{$('activeTripDate').value=localISODate(new Date(Date.now()-86400000));activeTripDateChanged('activeTripDate');});
   assert.match(await page.locator('#activeTripDateNote').textContent(),/N1 remains PLANNING ONLY/);

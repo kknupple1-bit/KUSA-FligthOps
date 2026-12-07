@@ -1248,17 +1248,17 @@ details summary{cursor:pointer;margin-top:8px}
 <script src="/weather-math.js"></script>
 <script>function weatherNumber(value){return KUSAWeatherMath.number(value);}</script>
 <meta name="apple-mobile-web-app-title" content="FlightOps"/>
-<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5.26.45"/>
-<link rel="apple-touch-icon" sizes="167x167" href="/icons/icon-167.png?v=5.26.45"/>
-<link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png?v=5.26.45"/>
-<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=5.26.45"/>
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5.26.46"/>
+<link rel="apple-touch-icon" sizes="167x167" href="/icons/icon-167.png?v=5.26.46"/>
+<link rel="apple-touch-icon" sizes="152x152" href="/icons/icon-152.png?v=5.26.46"/>
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=5.26.46"/>
 <style>#manualWxTarget,#manualWxMode,#f9ManualWxTarget,#f9ManualWxMode{background:#091f35;color:#edf4fb;color-scheme:dark}button[hidden]{display:none!important}</style><style>.told-op-heading>div{min-width:0}.told-op-title,.told-airport-name{overflow-wrap:anywhere}.told-airport-name{margin-top:4px}</style></head>
 <body>
 <div id="secureOfflineBanner" style="display:none;position:sticky;top:0;z-index:99999;background:#5d430d;color:#ffe8a3;border-bottom:1px solid #b98a1f;padding:8px 12px;text-align:center;font-weight:700">SECURE OFFLINE MODE — trusted-device authorization active. Live weather, NOTAM and server write functions require a network connection.</div>
 <div id="pullRefreshIndicator" aria-live="polite" style="position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translate(-50%,-72px);z-index:100000;min-width:170px;max-width:calc(100vw - 24px);padding:9px 14px;border:1px solid #31506f;border-radius:999px;background:#06182c;color:#d7e6f7;text-align:center;font-size:12px;font-weight:800;box-shadow:0 5px 18px rgba(0,0,0,.32);opacity:0;pointer-events:none;transition:transform .14s ease,opacity .14s ease">Pull to refresh</div>
 
 <style id="v52613-ux-cleanup">
-/* v5.26.45 — responsive V-speeds + operational gate hierarchy */
+/* v5.26.46 — responsive V-speeds + operational gate hierarchy */
 /* Desktop and iPad: V-speeds remain one left-to-right row. */
 #toldView .told-speeds,#f900bView .told-speeds{grid-template-columns:repeat(5,minmax(0,1fr))!important}
 /* Mission speed groups also stay horizontal on tablet-class displays. */
@@ -1281,7 +1281,7 @@ details summary{cursor:pointer;margin-top:8px}
 }
 </style>
 <style id="v52616-mobile-stabilization">
-/* v5.26.45 — build identification stays in the header, clear of navigation. */
+/* v5.26.46 — build identification stays in the header, clear of navigation. */
 #buildBadge{position:static;display:inline-block;margin-top:6px;padding:4px 8px;
   background:#061829;border:1px solid #31506f;border-radius:6px;font:11px Arial;
   line-height:1.4;color:#b8cfe4;max-width:100%;box-sizing:border-box}
@@ -1290,7 +1290,7 @@ details summary{cursor:pointer;margin-top:8px}
   .platform-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 
-/* v5.26.45 — shared Mobile / Responsive Stabilization; final cascade. */
+/* v5.26.46 — shared Mobile / Responsive Stabilization; final cascade. */
 main,.card,.told-card,.told-panel,.told-op-panel,.f900b-shell,.canonical-post-card,
 .row,.told-grid,.told-op-metrics,.told-op-grid,.told-op-details,.told-prep-grid,
 .canonical-perf-source,.canonical-perf-grid,.f900b-inputs,.f900b-results{
@@ -1366,7 +1366,7 @@ canvas,svg,img{max-width:100%}
 </style>
 
 <header>
-<div class="brand-block"><h1><span class="brand-main">KUSA FlightOps</span><span class="brand-suffix">Performance + W&amp;B</span></h1><div class="sub">N33AP • Falcon 50-4 + N699BG • Falcon 900B • Hosted Web / iOS-Ready</div><div id="buildBadge">FlightOps v5.26.45</div></div>
+<div class="brand-block"><h1><span class="brand-main">KUSA FlightOps</span><span class="brand-suffix">Performance + W&amp;B</span></h1><div class="sub">N33AP • Falcon 50-4 + N699BG • Falcon 900B • Hosted Web / iOS-Ready</div><div id="buildBadge">FlightOps v5.26.46</div></div>
 <div class="platform-tabs">
 <button class="active" id="homeTabBtn" onclick="showPlatformView('home')" type="button">Menu</button>
 <button id="newtripTabBtn" onclick="openNewTripForm()" type="button">New Trip</button>
@@ -5427,6 +5427,17 @@ async function hydrateCloudDrafts({render=false}={}){
     const matches=entry=>(entry.server_mission_id===sm.id||(!entry.server_mission_id&&entry.id===cloud.id))&&(!entry.server_owner_user_id||entry.server_owner_user_id===cloud.server_owner_user_id);
     let i=target.findIndex(matches),oi=other.findIndex(matches),existing=i>=0?target[i]:oi>=0?other[oi]:null;
     const active=existing&&window.currentMissionMeta?.id===existing.id&&!window.currentMissionMeta.completed;
+    if(active&&Number(sm.revision)>Number(existing.server_revision||0)&&existing.server_sync_state==='synced'&&!queuedIds.has(existing.id)&&typeof KUSAReviewBasis!=='undefined'){
+      const localPayload=serverPayloadForRecord(existing);if(sm.payload.foreflight_import)localPayload.foreflight_import=sm.payload.foreflight_import;
+      const sameIdentity=['trip_number','trip_date','dep','dest','alt','aircraft'].every(k=>(existing[k]||'')===(cloud[k]||''));
+      if(sameIdentity&&KUSAReviewBasis.planKey(localPayload)===KUSAReviewBasis.planKey(sm.payload)){
+        // A co-pilot's review/verification bookkeeping can advance the revision
+        // without changing this open plan. Keep local deliberate checkboxes.
+        existing.server_revision=cloud.server_revision;existing.server_signoffs=cloud.server_signoffs;existing.server_synced_at=cloud.server_synced_at;
+        window.currentMissionMeta.server_revision=cloud.server_revision;
+        continue;
+      }
+    }
     if(active&&(Number(sm.revision)>Number(existing.server_revision||0)||(cloud.completed&&!existing.completed))){
       existing.server_sync_state="conflict";existing.server_sync_error="REMOTE_CHANGED_WHILE_OPEN";existing.server_current_revision=Number(sm.revision||1);
       continue; // The visible form still contains the prior values; never autosave it over a newer remote plan.
@@ -5443,6 +5454,7 @@ async function hydrateCloudDrafts({render=false}={}){
   }
   const newest=(a,b)=>String(b.updated_at||b.completed_at||"").localeCompare(String(a.updated_at||a.completed_at||""));
   saveHydratedMissionLists(drafts.sort(newest),archive.sort(newest));
+  if(window.currentMissionMeta?.id&&typeof refreshMissionReviewDisplays==="function")refreshMissionReviewDisplays();
   if(render)renderArchive();
   return {drafts:lists[0].length,archived:lists[1].length};
 }
@@ -5533,6 +5545,15 @@ function currentOfflineMissionPackage(){
     data:JSON.parse(JSON.stringify(missionData))
   };
 }
+function manualWeatherForDraftResume(state,date){
+ const result={dep:{mode:'LIVE',applied:false,entered_at:null,note:'',live:null,manual_values:null},dest:{mode:'LIVE',applied:false,entered_at:null,note:'',live:null,manual_values:null}};
+ if(date!==localISODate(new Date()))return result;
+ for(const which of ['dep','dest']){
+   const saved=state.manual_weather?.[which],v=saved?.manual_values,time=Date.parse(saved?.entered_at||'');
+   if(saved?.mode==='MANUAL'&&saved.applied===true&&Number.isFinite(time)&&localISODate(new Date(time))===date&&Number.isFinite(v?.oat)&&Number.isFinite(v?.pa))result[which]=JSON.parse(JSON.stringify(saved));
+ }
+ return result;
+}
 function updateOfflineReadiness(){
   const el=$("offlineMissionReadiness");
   if(!el)return;
@@ -5570,7 +5591,7 @@ function captureF900BPlanState(options={}){
      landing_anti_ice:val("f9mLdgAI"),landing_pa_ft:val("f9mLdgPA"),landing_oat_c:val("f9mLdgTemp"),
      landing_runway_ft:val("f9mLdgRunway"),landing_factor:val("f9mLdgFactor"),landing_mode:val("f9mLdgMode"),hyd2_flaps:val("f9mHyd2Flaps"),hyd2_airbrake:val("f9mHyd2Airbrake"),both_hyd_config:val("f9mBothHydConfig"),emergency_anti_ice:val("f9EmerAI")
    },
-   offline_mission_package:currentOfflineMissionPackage()
+   manual_weather:JSON.parse(JSON.stringify(manualWeather||{})),offline_mission_package:currentOfflineMissionPackage()
  };
 }
 function applyF900BPlanState(state){
@@ -5605,6 +5626,7 @@ async function restoreF900BFlightPlan(record,opts={}){
  if(!record)return;
  const state=record.state||record;
  applyF900BPlanState(state);
+ manualWeather=manualWeatherForDraftResume(state,opts.fromDraft?(record.trip_date||state.trip_date):'');
  const newId=opts.newCopy?newMissionId():(record.id||newMissionId());
  window.currentMissionMeta={id:newId,trip_number:record.trip_number||allocateTripNumber(record.trip_date||state.trip_date||(opts.newCopy?localISODate(new Date()):(record.started_at||new Date()))),trip_date:record.trip_date||state.trip_date||localISODate(new Date()),leg_number:record.leg_number||1,aircraft:"F900B",registration:record.registration||state.registration||aircraftRegistration("F900B"),note:state.note||record.note||"",started_at:opts.newCopy?new Date().toISOString():(record.started_at||new Date().toISOString()),completed:false,reopened_from_draft:!!opts.fromDraft,imported_editable_copy:!!opts.newCopy,server_mission_id:opts.newCopy?null:(record.server_mission_id||null),server_revision:opts.newCopy?null:(record.server_revision||null),server_sync_state:opts.newCopy?null:(record.server_sync_state||null)};syncActiveTripDateInputs();
  if($("homeAircraft"))$("homeAircraft").value="F900B";
@@ -5612,7 +5634,7 @@ async function restoreF900BFlightPlan(record,opts={}){
  f9UpdateFOBVerificationUI();
  // v5.25.86 — draft resume always requires a fresh, deliberate FOB verification.
  if(opts.fromDraft&&$("f9mFOBVerifyText")){const e=$("f9mFOBVerifyText");e.textContent="FOB NOT VERIFIED";e.className="warn";}
- window.__offlineMissionRestorePackage=s.offline_mission_package?.data?s.offline_mission_package:null;
+ window.__offlineMissionRestorePackage=state.offline_mission_package?.data?state.offline_mission_package:null;
  await f9LoadOperationalData(true);
  window.__offlineMissionRestorePackage=null;
  saveCurrentDraft();
@@ -6161,7 +6183,7 @@ if($("homeTripNote"))$("homeTripNote").value=s.note||record.note||"";
    leg_number:record.leg_number||1,
    aircraft:record.aircraft||s.aircraft||"N33AP",
 note:s.note||record.note||"",
-   started_at:new Date().toISOString(),
+   started_at:opts.fromDraft?(record.started_at||new Date().toISOString()):new Date().toISOString(),
    completed:false,
    reopened_from_archive:true,
    source_archive_index:index
@@ -6174,6 +6196,7 @@ note:s.note||record.note||"",
  if(opts.fromDraft)markDraftFOBReverify();
  showPlatformView("ops");
  const restoredPackage=s.offline_mission_package?.data?s.offline_mission_package:null;
+ manualWeather=manualWeatherForDraftResume(s,opts.fromDraft?(record.trip_date||s.trip_date):'');
  const restoreMissionId=window.currentMissionMeta?.id,restoreDep=cleanICAO($("dep").value),restoreDest=cleanICAO($("dest").value);
  try{await loadMission({offlinePackage:restoredPackage,preserveManualWeather:true,restoringSavedPlan:true})}catch(e){
    if(!navigator.onLine&&$("missionStatus"))$("missionStatus").innerHTML='<span class="bad">OFFLINE PACKAGE UNAVAILABLE.</span> Reconnect and Load / Refresh Mission once before offline use.';
@@ -7668,6 +7691,7 @@ async function loadMission(options={}){
  const priorDestRunwayId=selectedRunwayObj("dest")?.runway_id||window.currentMissionMeta?.dest_runway_id||null;
  const dep=$("dep").value.toUpperCase().trim(),dest=$("dest").value.toUpperCase().trim(),alt=$("alt").value.toUpperCase().trim();
  const previousDestination=cleanICAO(missionData?.destination?.icao||"");
+ const priorWeatherAirports={dep:cleanICAO(options.offlinePackage?.data?.departure?.icao||missionData?.departure?.icao||""),dest:cleanICAO(options.offlinePackage?.data?.destination?.icao||previousDestination||"")};
  if(previousDestination&&previousDestination!==dest&&!options.restoringSavedPlan)["manualUsableLda","manualRunwayStatusOverride","manualNotamNote"].forEach(id=>{if($(id))$(id).value="";});
  const requestMissionId=window.currentMissionMeta?.id;
  const stillCurrent=()=>loadMission.requestVersion===requestVersion&&window.currentMissionMeta?.id===requestMissionId&&$("dep").value.toUpperCase().trim()===dep&&$("dest").value.toUpperCase().trim()===dest;
@@ -7692,7 +7716,15 @@ async function loadMission(options={}){
    }
    manualWeather=savedManual||{dep:{mode:"LIVE",applied:false,entered_at:null,note:"",live:null,manual_values:null},dest:{mode:"LIVE",applied:false,entered_at:null,note:"",live:null,manual_values:null}};
    if(savedManual){
-     ["dep","dest"].forEach(which=>{const p=which==="dep"?missionData.departure:missionData.destination,st=manualWeather[which];st.live={metar:p?.metar?JSON.parse(JSON.stringify(p.metar)):null,pressure_altitude_ft:p?.pressure_altitude_ft??null,density_altitude_ft:p?.density_altitude_ft??null,altimeter_inhg:p?.altimeter_inhg??null};st.mode="LIVE";st.applied=false;});
+     ["dep","dest"].forEach(which=>{
+       const p=which==="dep"?missionData.departure:missionData.destination,st=manualWeather[which];
+       st.live={metar:p?.metar?JSON.parse(JSON.stringify(p.metar)):null,pressure_altitude_ft:p?.pressure_altitude_ft??null,density_altitude_ft:p?.density_altitude_ft??null,altimeter_inhg:p?.altimeter_inhg??null};
+       const v=st.manual_values,keep=priorWeatherAirports[which]===cleanICAO(p?.icao||"")&&st.mode==="MANUAL"&&st.applied===true&&Number.isFinite(v?.oat)&&Number.isFinite(v?.pa);
+       if(keep){
+         p.metar={icao:p.icao,raw:"MANUAL WEATHER ENTRY",obs_time:st.entered_at,temp_c:v.oat,wind_dir:v.dir,wind_kt:v.spd,wind_gust_kt:v.gust,manual:true};
+         p.pressure_altitude_ft=v.pa;p.altimeter_inhg=v.alt;p.density_altitude_ft=Math.round(v.pa+120*(v.oat-(15-0.0019812*v.pa)));
+       }else{st.mode="LIVE";st.applied=false;}
+     });
    }
    $("depTitle").textContent=dep;$("destTitle").textContent=dest;$("sumDep").textContent=dep;$("sumDest").textContent=dest;$("depWxIdent").textContent=dep;$("depWxIdent2").textContent=dep;$("destWxIdent").textContent=dest;$("destWxIdent2").textContent=dest;updateManualWeatherStationLabels();
    populatePoint("dep",missionData.departure);populatePoint("dest",missionData.destination);
@@ -8859,7 +8891,7 @@ function refreshMenuCounts(){
  requestAnimationFrame(()=>{updateHomeDraftCount();updateHomeArchiveCount()});
  setTimeout(()=>{updateHomeDraftCount();updateHomeArchiveCount()},150);
 }
-const APP_UPDATE_BUILD="5.26.45";
+const APP_UPDATE_BUILD="5.26.46";
 function setAppUpdateNotice(serverBuild,browserBuild=APP_UPDATE_BUILD){
  const notice=$("appUpdateNotice"),message=$("appUpdateMessage"),title=$("appUpdateTitle");
  if(!notice||!/^\d+\.\d+\.\d+$/.test(String(serverBuild||"")))return;
@@ -8890,7 +8922,7 @@ async function updateFlightOpsApp(){
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAppVersion()});
 async function startupCheck(manual=false){
- const expected="5.26.45",bs=$("startupBuildStatus"),bn=$("startupBuildNote"),ps=$("startupPerfStatus"),pn=$("startupPerfNote"),rs=$("startupRunwayStatus"),rn=$("startupRunwayNote"),ls=$("startupLiveStatus"),ln=$("startupLiveNote"),notice=$("startupDataNotice"),btn=$("refreshDataStatusBtn");
+ const expected="5.26.46",bs=$("startupBuildStatus"),bn=$("startupBuildNote"),ps=$("startupPerfStatus"),pn=$("startupPerfNote"),rs=$("startupRunwayStatus"),rn=$("startupRunwayNote"),ls=$("startupLiveStatus"),ln=$("startupLiveNote"),notice=$("startupDataNotice"),btn=$("refreshDataStatusBtn");
  if(btn)btn.disabled=true;
  if(bs){bs.textContent="CHECKING";bs.className="warn"} if(bn)bn.textContent="Verifying app/server build…";
  if(ps){ps.textContent="CHECKING";ps.className="warn"} if(pn)pn.textContent="Verifying N33AP + Falcon 900B performance + N699BG W&B datasets…";
@@ -9153,7 +9185,7 @@ initializeMenuLanding();
 window.addEventListener("DOMContentLoaded",()=>{
   try{updateHomeDraftCount();updateHomeArchiveCount();configureNumericKeypads();classifyOperationalGates(document);}catch(e){console.warn("Menu initialization failed",e)}
 });
-// v5.26.45: ordinary launches start on Menu; browser/pull-down reloads restore the active mission/view in place.
+// v5.26.46: ordinary launches start on Menu; browser/pull-down reloads restore the active mission/view in place.
 window.addEventListener("load",()=>{
  if(new URLSearchParams(location.search).has('foreflightMission')){restoringRefreshContext=false;return;}
  if(openSharedContentFromHash()){restoringRefreshContext=false;return;}
@@ -9164,7 +9196,7 @@ document.addEventListener("input",e=>{if(window.currentMissionMeta&&!window.curr
 document.addEventListener("change",e=>{if(window.currentMissionMeta&&!window.currentMissionMeta.completed&&(e.target.closest("#opsView")||e.target.closest("#f900bmissionView")||e.target.closest("#f900bView")))scheduleDraftSave()});
 window.addEventListener("beforeunload",()=>persistRefreshContext({saveDraft:true}));
 
-/* v5.26.45 — in-app pull-to-refresh for iPhone/iPad/PWA.
+/* v5.26.46 — in-app pull-to-refresh for iPhone/iPad/PWA.
    Refreshes the active mission's live operational data instead of relying on
    browser chrome pull-to-reload, which is unavailable in some standalone/PWA contexts. */
 (function installPullToRefresh(){
@@ -9243,7 +9275,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&$("opsVie
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", async () => {
     try {
-      await navigator.serviceWorker.register("/sw.js?v=5.26.45",{scope:"/"});
+      await navigator.serviceWorker.register("/sw.js?v=5.26.46",{scope:"/"});
     } catch(e) { console.warn("FlightOps service worker registration failed",e); }
   });
 }
@@ -9331,7 +9363,7 @@ function f9RenderCanonicalParityFields(){
 try{installF50PilotReviewPanel();}catch(e){}
 </script>
 <script src="/numeric-entry.js"></script>
-<script>(function(){async function post(m){if(!('serviceWorker' in navigator))return;try{const r=await navigator.serviceWorker.ready,t=navigator.serviceWorker.controller||r.active||r.waiting;if(t)t.postMessage(m)}catch{}}window.kusaSyncOfflineGrant=async function(){let g=null;try{g=JSON.parse(localStorage.getItem('kusa_offline_grant')||'null')}catch{}if(g)await post({type:'KUSA_OFFLINE_GRANT',grant:{token:g.token,expires_at:g.expires_at,device_id:g.device_id,device_key:g.device_key,public_key:g.public_key,build:g.build||'5.26.45'}})};function banner(){const b=document.getElementById('secureOfflineBanner');if(b)b.style.display=navigator.onLine?'none':'block'}window.addEventListener('online',()=>{banner();kusaSyncOfflineGrant()});window.addEventListener('offline',banner);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>kusaSyncOfflineGrant()).catch(()=>{});banner()})();</script>
+<script>(function(){async function post(m){if(!('serviceWorker' in navigator))return;try{const r=await navigator.serviceWorker.ready,t=navigator.serviceWorker.controller||r.active||r.waiting;if(t)t.postMessage(m)}catch{}}window.kusaSyncOfflineGrant=async function(){let g=null;try{g=JSON.parse(localStorage.getItem('kusa_offline_grant')||'null')}catch{}if(g)await post({type:'KUSA_OFFLINE_GRANT',grant:{token:g.token,expires_at:g.expires_at,device_id:g.device_id,device_key:g.device_key,public_key:g.public_key,build:g.build||'5.26.46'}})};function banner(){const b=document.getElementById('secureOfflineBanner');if(b)b.style.display=navigator.onLine?'none':'block'}window.addEventListener('online',()=>{banner();kusaSyncOfflineGrant()});window.addEventListener('offline',banner);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').then(()=>kusaSyncOfflineGrant()).catch(()=>{});banner()})();</script>
 <script>setTimeout(()=>{updateCloudSyncStatus();if(navigator.onLine)flushMissionSyncQueue()},900);</script>
 <script src="/foreflight-open.js" defer></script><script src="/airport-names.js" defer></script></body></html>
 
