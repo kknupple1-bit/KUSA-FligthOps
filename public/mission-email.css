@@ -1,0 +1,87 @@
+#missionEmailDialog {
+  box-sizing: border-box;
+  width: min(30rem, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  margin: auto;
+  padding: clamp(16px, 4vw, 24px);
+  color-scheme: dark;
+  background: #0b243d;
+  color: #edf5ff;
+  border: 1px solid #42678a;
+  border-radius: 18px;
+  box-shadow: 0 22px 80px #0009;
+  font: 1rem/1.4 system-ui, sans-serif;
+}
+#missionEmailDialog::backdrop { background: #010c19cf; }
+#missionEmailDialog [hidden] { display: none !important; }
+#missionEmailDialog header {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+}
+#missionEmailDialog strong {
+  color: #79dafa;
+  font-size: .78rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+}
+#missionEmailDialog h2 { font-size: 1.32rem; margin: 3px 0 0; line-height: 1.15; }
+#missionEmailDialog p { margin: 12px 0; }
+#missionEmailDialog .me-trip {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #11375b;
+  color: #d5eafb;
+  font-size: .9rem;
+}
+#missionEmailRoute { color: white; font-size: 1.28rem; letter-spacing: .03em; }
+#missionEmailDialog label { display: block; color: white; font-size: .95rem; font-weight: 700; margin-bottom: 6px; }
+#missionEmailDialog button, #missionEmailDialog select {
+  box-sizing: border-box;
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #06172b;
+  color: white;
+  border: 1px solid #7094b8;
+}
+#missionEmailDialog select { text-overflow: ellipsis; }
+#missionEmailDialog button {
+  font-weight: 700;
+  background: #68dbff;
+  color: #05192c;
+  border-color: transparent;
+  cursor: pointer;
+}
+#missionEmailDialog #missionEmailClose, #missionEmailDialog #missionEmailCopy {
+  background: transparent;
+  color: #d5edff;
+  border-color: #567b9b;
+}
+#missionEmailDialog #missionEmailClose { width: auto; flex-shrink: 0; font-size: .92rem; }
+#missionEmailDialog button:disabled { opacity: .6; cursor: default; }
+#missionEmailDialog button:enabled:hover { filter: brightness(1.16); }
+#missionEmailDialog :focus-visible { outline: 3px solid #ffd171; outline-offset: 3px; }
+#missionEmailAddress:not(:empty) { margin-top: 8px; font-weight: 650; color: #a1e6ff; }
+#missionEmailFrom, #missionEmailHelp, #missionEmailDialog footer p { color: #bdd2e6; font-size: .88rem; }
+#missionEmailFrom, #missionEmailDialog footer p { margin: 6px 0 0; }
+#missionEmailStatus:empty { margin: 0; }
+#missionEmailStatus[data-tone] { font-size: .95rem; }
+#missionEmailStatus[data-tone="success"] { color: #8eefb7; }
+#missionEmailStatus[data-tone="warning"] { color: #ffda80; }
+#missionEmailDialog footer { border-top: 1px solid #395674; margin-top: 18px; padding-top: 16px; }
+@media print { #missionEmailDialog, #missionEmailDialog::backdrop { display: none !important; } }

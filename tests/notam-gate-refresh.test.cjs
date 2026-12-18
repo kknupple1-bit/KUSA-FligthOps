@@ -77,7 +77,7 @@ test('NOTAM gate messages distinguish loaded pilot review from missing retrieval
   c.departureNotams.status=c.currentNotams.status=status;vm.runInContext('updateDepartureRunwayAssessment();updateLandingRunwayAssessment()',c);
   for(const id of ['takeoffRunwayGateNote','landingRunwayGateNote']){
    const message=$(id).textContent;
-   if(status==='CHECKED'){assert.match(message,/notices loaded/);assert.match(message,/Record my NOTAM review/);assert(!/unavailable|incomplete|failed/.test(message));}
+   if(status==='CHECKED'){assert.match(message,/notices loaded/);assert.match(message,/I[’']ve reviewed the NOTAMs.*Record my review/);assert(!/unavailable|incomplete|failed/.test(message));}
    if(status==='CHECKING')assert.match(message,/Retrieving/);
    if(status==='UNAVAILABLE')assert.match(message,/retrieval failed/);
    if(status==='NOT_CHECKED')assert.match(message,/not been retrieved/);
