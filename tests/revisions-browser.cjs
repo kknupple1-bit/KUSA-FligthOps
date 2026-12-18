@@ -174,6 +174,16 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(()=>restoreF900BFlightPlan(f900bDraftRecord(),{fromDraft:true}));await page.waitForLoadState('networkidle');
   assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B draft resume restores current-day manual inputs');
   await page.waitForFunction(()=>departureNotams.status!=='CHECKING'&&currentNotams.status!=='CHECKING');await page.waitForLoadState('networkidle');
+  // Draft restore schedules fresh NOTAM requests after the first idle event.
+  // Let both mock lookups settle across the route debounce before unloading.
+  await page.waitForFunction(async()=>{
+   const versions=()=>[refreshDepartureNotams.requestVersion,refreshNotams.requestVersion].join('/');
+   const checked=()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED';
+   if(!checked())return false;
+   const before=versions();await new Promise(resolve=>setTimeout(resolve,600));
+   return checked()&&versions()===before;
+  },null,{timeout:10000});
+  assert.deepEqual(errors,[],'no uncaught errors before F900B reload');
   await page.reload();await page.waitForFunction(()=>cloudSyncUser?.id&&window.currentMissionMeta?.aircraft==='F900B'&&!restoringRefreshContext);await page.waitForLoadState('networkidle');
   assert.equal(await page.evaluate(()=>weatherSourceState('dep').mode),'MANUAL','900B browser reload restores controlling manual weather');
   // Exercise both route directions with representative loading and synthetic weather/notices.
@@ -390,7 +400,16 @@ const root=path.resolve(__dirname,'..');
   connectionDb.prepare("UPDATE foreflight_connections SET expires_at='2000-01-01' WHERE id=?").run(pairing.connection.id);
   const expired=await context.request.post(base+'/api/foreflight/upload',{headers:{'Content-Type':'application/pdf','X-FlightOps-Upload-Key':pairing.upload_key},data:pdf(plan('N33AP'))});
   assert.equal(expired.status(),401);const renewLink=await expired.json();assert.equal(renewLink.open_url,renewLink.reconnect_url);
-  await page.goto(renewLink.open_url);await page.getByRole('button',{name:'Reconnect Synthetic browser test',exact:true}).waitFor({state:'visible'});
+  // Validate the exact outbound Shortcut URL, then follow the same path and
+  // query against the isolated server. Never send test data to the live site.
+  function localReview(href,field,expected){
+   const link=new URL(href),value=link.searchParams.get(field);
+   if(expected)assert.equal(value,expected);
+   else assert.match(value,/^ffi_[a-f0-9]{24}$/);
+   assert.equal(href,'https://flightops.kusaaviation.com/foreflight.html?'+field+'='+value);
+   return base+link.pathname+link.search;
+  }
+  await page.goto(localReview(renewLink.open_url,'reconnect',pairing.connection.id));await page.getByRole('button',{name:'Reconnect Synthetic browser test',exact:true}).waitFor({state:'visible'});
   assert.equal(await page.locator('.reconnect-target').count(),1);
   const renewing=page.waitForResponse(r=>r.url().endsWith('/reconnect')&&r.request().method()==='POST');
   await page.getByRole('button',{name:'Reconnect Synthetic browser test',exact:true}).click();assert.equal((await renewing).status(),200);
@@ -400,7 +419,26 @@ const root=path.resolve(__dirname,'..');
    const mobile=tail==='N33AP';
    const incoming=await context.request.post(base+'/api/foreflight/upload',{headers:{'Content-Type':'application/pdf','X-FlightOps-Upload-Key':pairing.upload_key},data:pdf((mobile?mobilePlan(tail):plan(tail).replace('9,000 lbs',fob+' lbs'))+'\nICAO FLIGHT PLAN\nSUPPLEMENTARY INFORMATION\n19 ENDURANCE\nPERSONS ON BOARD\nP / 007 R / U V E\nSURVIVAL EQUIPMENT')});
    assert.equal(incoming.status(),201);const link=await incoming.json();
-   await page.goto(link.open_url);
+   const review=localReview(link.open_url,'ffReview');
+   if(mobile){
+    // A signed-out phone must resume this exact pending review after login.
+    const phone=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+    try{
+     await phone.route('**/*',mockOperations);
+     const tab=await phone.newPage();tab.on('pageerror',e=>errors.push(e.message));
+     await tab.goto(review);
+     const loginPage=new URL(tab.url());
+     assert.equal(loginPage.pathname,'/account.html');
+     assert.equal(loginPage.searchParams.get('next'),review.slice(base.length));
+     await tab.locator('#email').fill(email);await tab.locator('#password').fill(password);
+     await tab.locator('#login').click();await tab.waitForURL(review);
+     await tab.locator('#fob_lb').waitFor({state:'visible'});
+     assert.equal(await tab.locator('#departure').inputValue(),'KDTO');
+     assert.equal(await tab.locator('#reviewed').isChecked(),false);
+     console.log('PASS signed-out phone: review ID preserved through sign-in, pilot review still required.');
+    }finally{await phone.close();}
+   }
+   await page.goto(review);
    await page.getByRole('button',{name:'Create trip and open FlightOps',exact:true}).waitFor({state:'visible'});
    assert.equal(await page.locator('#fob_lb').inputValue(),String(fob));
    if(mobile){assert.equal(await page.locator('#trip_lb').inputValue(),'2500');assert.equal(await page.locator('#taxi_lb').inputValue(),'200');assert.equal(await page.locator('#reviewed').isChecked(),false);}
@@ -423,7 +461,7 @@ const root=path.resolve(__dirname,'..');
    assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'import never inherits pilot acknowledgment');
    if(mobile){assert.equal(await page.evaluate(()=>Number($('missionFuel').value)),2500,'airborne trip burn excludes the separate taxi burn');assert.equal(await page.evaluate(()=>Number($('fuel').value)),8000,'planned ramp FOB migrates into the full trip');assert.equal(await page.evaluate(()=>captureCurrentPlanState().fob_verified),false,'importing planned fuel is not actual FOB verification');}
    await page.waitForLoadState('networkidle');
-   await page.goto(link.open_url);await page.getByText('This PDF already has a trip.',{exact:false}).waitFor();
+   await page.goto(review);await page.getByText('This PDF already has a trip.',{exact:false}).waitFor();
    assert.equal(await page.locator('#tripForm').isVisible(),false,'re-sharing cannot create duplicate');
   }
   assert.deepEqual(errors,[],'no uncaught ForeFlight review or trip-opening errors');

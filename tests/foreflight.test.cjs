@@ -121,7 +121,7 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
  require('../mission-service')(app,opts);install(app,{...opts,shortcutInstaller:installerFixture,pdfReader:async bytes=>{if(pdfFailure)throw pdfFailure;return {text:bytes.toString().slice(6),pages:1};}});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const base=`http://127.0.0.1:${server.address().port}`;
  async function api(user,url,method='GET',body,headers={}){const r=await fetch(base+url,{method,headers:{...(user?{'X-Test-User':user}:{}),'Content-Type':'application/json','X-FlightOps-Action':'foreflight',...headers},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,...await r.json()};}
- async function upload(key,text=plan('N33AP'),headers={}){const r=await fetch(base+'/api/foreflight/upload',{method:'POST',headers:{'Content-Type':'application/pdf',...(key?{'X-FlightOps-Upload-Key':key}:{}),...headers},body:Buffer.from('%PDF-\n'+text)});return {status:r.status,...await r.json()};}
+ async function upload(key,text=plan('N33AP'),headers={},search=''){const r=await fetch(base+'/api/foreflight/upload'+search,{method:'POST',headers:{'Content-Type':'application/pdf',...(key?{'X-FlightOps-Upload-Key':key}:{}),...headers},body:Buffer.from('%PDF-\n'+text)});return {status:r.status,...await r.json()};}
  let key,cid,iid,mid;
  const reviewed={aircraft_id:'f50',date:'2026-11-17',departure:'KDTO',destination:'KBPT',alternate:'KIAH',fob_lb:9000,trip_lb:3000,taxi_lb:200,reviewed:true};
  try{
@@ -146,7 +146,10 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    assert.equal((await api(null,'/api/missions','GET',null,{'X-FlightOps-Upload-Key':key})).status,401);
   });
   await t.test('upload creates private review only; duplicate PDF returns same review',async()=>{
-   const r=await upload(key);assert.equal(r.status,201);iid=new URL(r.open_url).searchParams.get('import');
+   const r=await upload(key,plan('N33AP'),{},'?airoShareToken=preview-only');assert.equal(r.status,201);
+   iid=new URL(r.open_url).searchParams.get('ffReview');
+   assert.match(iid,/^ffi_[a-f0-9]{24}$/);
+   assert.equal(r.open_url,'https://flightops.kusaaviation.com/foreflight.html?ffReview='+iid);
    assert.equal(db.prepare('SELECT COUNT(*) n FROM missions').get().n,0);
    assert.equal((await upload(key)).open_url,r.open_url);
    assert.equal((await api('other','/api/foreflight/imports/'+iid)).status,404);
@@ -156,7 +159,9 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    const fresh=await api('pilot','/api/foreflight/connections','POST',{label:'Reconnect test'}),connection=fresh.connection.id,token=fresh.upload_key;
    const before=db.prepare('SELECT * FROM foreflight_connections WHERE id=?').get(connection);
    db.prepare("UPDATE foreflight_connections SET expires_at='2000-01-01' WHERE id=?").run(connection);
-   const expired=await upload(token);assert.equal(expired.status,401);assert.equal(new URL(expired.open_url).searchParams.get('reconnect'),connection);assert.equal(expired.open_url,expired.reconnect_url);assert(!JSON.stringify(expired).includes(token));
+   const expired=await upload(token,plan('N33AP'),{},'?airoShareToken=preview-only');assert.equal(expired.status,401);
+   assert.equal(expired.open_url,'https://flightops.kusaaviation.com/foreflight.html?reconnect='+connection);
+   assert.equal(expired.open_url,expired.reconnect_url);assert(!JSON.stringify(expired).includes(token));
    for(const [u,status]of [[null,401],['other',404],['viewer',403],['outsider',403]])assert.equal((await api(u,`/api/foreflight/connections/${connection}/reconnect`,'POST')).status,status);
    assert.equal((await api('pilot',`/api/foreflight/connections/${connection}/reconnect`,'POST',null,{'X-FlightOps-Action':''})).status,403);
    db.prepare('UPDATE sessions SET revoked_at=? WHERE id=?').run(now,'pilots');
@@ -221,11 +226,11 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
   });
   await t.test('passenger confirmation, capacities and private pending-review refresh',async()=>{
    for(const [tail,aircraft,max] of [['N33AP','f50',9],['N699BG','f900',12]]){
-    const text=plan(tail)+peopleForm(),incoming=await upload(key,text),pid=new URL(incoming.open_url).searchParams.get('import');
+    const text=plan(tail)+peopleForm(),incoming=await upload(key,text),pid=new URL(incoming.open_url).searchParams.get('ffReview');
     const raw=JSON.parse(db.prepare('SELECT extracted_json FROM foreflight_imports WHERE id=?').get(pid).extracted_json);
     delete raw.parser_version;delete raw.fields.passenger_count;delete raw.fields.persons_on_board;
     db.prepare('UPDATE foreflight_imports SET extracted_json=? WHERE id=?').run(JSON.stringify(raw),pid);
-    assert.equal(new URL((await upload(key,text)).open_url).searchParams.get('import'),pid);
+    assert.equal(new URL((await upload(key,text)).open_url).searchParams.get('ffReview'),pid);
     const review=await api('pilot','/api/foreflight/imports/'+pid);assert.equal(review.import.fields.passenger_count,5);
     const body={...reviewed,aircraft_id:aircraft,passenger_count:5,passengers_reviewed:true};
     for(const patch of [{passengers_reviewed:false},{passenger_count:-1},{passenger_count:max+1},{passenger_count:1.5},{passenger_count:'5'}])assert.equal((await api('pilot',`/api/foreflight/imports/${pid}/create`,'POST',{...body,...patch})).status,400);
@@ -239,17 +244,17 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    }
   });
   await t.test('900B mapping, missing extraction, deletion and transactional rollback',async()=>{
-   const r=await upload(key,plan('N699BG'));const id2=new URL(r.open_url).searchParams.get('import');
+   const r=await upload(key,plan('N699BG'));const id2=new URL(r.open_url).searchParams.get('ffReview');
    const created=await api('pilot',`/api/foreflight/imports/${id2}/create`,'POST',{...reviewed,aircraft_id:'f900',fob_lb:15000});
    const m=(await api('pilot','/api/missions/'+created.mission_id)).mission;assert.equal(m.payload.state.f900b.captain_weight_lb,170);assert.equal(m.payload.state.f900b.first_officer_weight_lb,170);assert.equal(m.payload.state.f900b.fob_lb,15000);
-   const empty=await upload(key,'ForeFlight\nAircraft: N33AP');const id3=new URL(empty.open_url).searchParams.get('import');assert.equal((await api('pilot','/api/foreflight/imports/'+id3)).import.fields.departure,null);
+   const empty=await upload(key,'ForeFlight\nAircraft: N33AP');const id3=new URL(empty.open_url).searchParams.get('ffReview');assert.equal((await api('pilot','/api/foreflight/imports/'+id3)).import.fields.departure,null);
    db.exec("CREATE TRIGGER reject_import BEFORE INSERT ON mission_revisions BEGIN SELECT RAISE(ABORT,'test'); END");
    const count=db.prepare('SELECT COUNT(*) n FROM missions').get().n;
    assert.equal((await api('pilot',`/api/foreflight/imports/${id3}/create`,'POST',reviewed)).status,500);assert.equal(db.prepare('SELECT COUNT(*) n FROM missions').get().n,count);db.exec('DROP TRIGGER reject_import');
    db.prepare("UPDATE missions SET status='deleted' WHERE id=?").run(mid);assert.equal((await api('pilot',`/api/foreflight/imports/${iid}/create`,'POST',reviewed)).status,409);
   });
   await t.test('already uploaded pending import gains planned FOB and preserves confirmation gates',async()=>{
-   const incoming=await upload(key,mobilePlan('N33AP')),legacyId=new URL(incoming.open_url).searchParams.get('import');
+   const incoming=await upload(key,mobilePlan('N33AP')),legacyId=new URL(incoming.open_url).searchParams.get('ffReview');
    const legacy=JSON.parse(db.prepare('SELECT extracted_json FROM foreflight_imports WHERE id=?').get(legacyId).extracted_json);
    delete legacy.format;delete legacy.fob_source;legacy.fields.fob_lb=null;legacy.evidence.fob_lb='Not found';
    const raw=JSON.stringify(legacy);db.prepare('UPDATE foreflight_imports SET extracted_json=? WHERE id=?').run(raw,legacyId);
