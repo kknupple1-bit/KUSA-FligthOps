@@ -1,6 +1,6 @@
 'use strict';
 (()=>{
- const $=id=>document.getElementById(id),query=new URLSearchParams(location.search),iid=query.get('import');
+ const $=id=>document.getElementById(id),query=new URLSearchParams(location.search),iid=query.get('ffReview')||query.get('import');
  const status=t=>{$('status').textContent=t;};
  let readerReady=false,previewInstaller=false,installerReady=false;
  const updateConnect=()=>{$('connect').disabled=!readerReady||previewInstaller;};

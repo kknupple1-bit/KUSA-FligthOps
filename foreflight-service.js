@@ -112,24 +112,23 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
  JOIN sessions s ON s.id=c.session_id WHERE c.token_hash=?`).get(digest(raw));
   if(!c||c.revoked_at||c.user_status!=='active'||!writable(c.user_id).length)return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'This upload connection is unavailable. Sign in to FlightOps to check this device connection.'});
   if(c.expires_at<=isoNow()||c.session_revoked_at||c.session_expires_at<=isoNow()){
-   const u=new URL(importUrl(req,'unused'));u.searchParams.delete('import');u.searchParams.set('reconnect',c.id);
-   return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'Sign in to FlightOps and tap Reconnect for this device. Keep the existing Shortcut and key, then share the PDF again.',reconnect_url:u.href,open_url:u.href});
+   const reconnectUrl=reviewUrl('reconnect',c.id);
+   return res.status(401).json({ok:false,error:'UPLOAD_CONNECTION_EXPIRED_OR_REVOKED',message:'Sign in to FlightOps and tap Reconnect for this device. Keep the existing Shortcut and key, then share the PDF again.',reconnect_url:reconnectUrl,open_url:reconnectUrl});
   }
   req.foreflightConnection=c;next();
  }
- function importUrl(req,iid){
-  // ForeFlight imports may arrive through GoDaddy/Airo proxy hosts. Always return
-  // the pilot to the canonical live FlightOps origin instead of reflecting the
-  // request Host header, which can produce a valid path on a non-public host.
-  const u=new URL(`/foreflight.html?import=${encodeURIComponent(iid)}`,'https://flightops.kusaaviation.com');
-  if(typeof req.query.airoShareToken==='string'&&req.query.airoShareToken.length<200)u.searchParams.set('airoShareToken',req.query.airoShareToken);
+ // Live routing returns a 404 for ?import= before FlightOps can authenticate.
+ // Build a fresh link so neither the proxy Host nor a Preview token is forwarded.
+ function reviewUrl(field,value){
+  const u=new URL('https://flightops.kusaaviation.com/foreflight.html');
+  u.searchParams.set(field,value);
   return u.href;
  }
  app.post('/api/foreflight/upload',uploadAuth,express.raw({type:'application/pdf',limit:'4mb',inflate:false}),async(req,res)=>{
   if(!Buffer.isBuffer(req.body)||req.body.length<8||req.body.subarray(0,5).toString()!=='%PDF-')return res.status(400).json({ok:false,error:'SHARE_ONE_PDF'});
   const c=req.foreflightConnection,sha=digest(req.body);cleanup();
   const prior=db.prepare('SELECT * FROM foreflight_imports WHERE user_id=? AND content_sha256=?').get(c.user_id,sha);
-  if(prior&&(prior.mission_id||JSON.parse(prior.extracted_json).parser_version>=2)){db.prepare('UPDATE foreflight_imports SET expires_at=? WHERE id=?').run(new Date(Date.now()+48*3600000).toISOString(),prior.id);return res.json({ok:true,reused:true,open_url:importUrl(req,prior.id)});}
+  if(prior&&(prior.mission_id||JSON.parse(prior.extracted_json).parser_version>=2)){db.prepare('UPDATE foreflight_imports SET expires_at=? WHERE id=?').run(new Date(Date.now()+48*3600000).toISOString(),prior.id);return res.json({ok:true,reused:true,open_url:reviewUrl('ffReview',prior.id)});}
   const recent=db.prepare('SELECT COUNT(*) n FROM foreflight_imports WHERE user_id=? AND created_at>?').get(c.user_id,new Date(Date.now()-3600000).toISOString()).n;
   if(recent>=12||busy>=2)return res.status(429).json({ok:false,error:'TRY_AGAIN_LATER'});
   busy++;
@@ -145,7 +144,7 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
    // Refresh legacy pending reviews only. Re-sharing never edits a created trip.
    if(prior)db.prepare('UPDATE foreflight_imports SET extracted_json=?,expires_at=? WHERE id=? AND mission_id IS NULL').run(JSON.stringify({...parsed,pages:pdf.pages}),new Date(Date.now()+48*3600000).toISOString(),prior.id);
    const stored=db.prepare('SELECT id FROM foreflight_imports WHERE user_id=? AND content_sha256=?').get(c.user_id,sha);
-   return res.status(201).json({ok:true,open_url:importUrl(req,stored.id)});
+   return res.status(201).json({ok:true,open_url:reviewUrl('ffReview',stored.id)});
   }catch(error){
    const code=stage==='plan_recognition'?(error.message==='DOCUMENT_TEXT_LIMIT'?'PDF_TEXT_LIMIT':'PDF_LAYOUT_NOT_RECOGNIZED'):stage==='import_storage'?'IMPORT_STORAGE_FAILED':Object.hasOwn(pdfMessages,error.code)?error.code:'PDF_NOT_READABLE';
    const reference=crypto.randomBytes(6).toString('hex');

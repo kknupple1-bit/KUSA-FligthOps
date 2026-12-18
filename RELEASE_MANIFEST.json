@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
   "build": "5.26.47",
-  "release": "5.26.47-foreflight-return.1",
+  "release": "5.26.47-foreflight-return.2",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -22,8 +22,8 @@
     },
     {
       "path": "foreflight-service.js",
-      "size_bytes": 20750,
-      "sha256": "3bc52cd971ab8a21c384d3e034d1b636c0371968b927f5c1385b7c92224cf0f1"
+      "size_bytes": 20487,
+      "sha256": "488f172491ab3cfe0b0cf0428392606cb5fa5d79e89fd07657b303ed8c21d40a"
     },
     {
       "path": "invitation-mail-service.js",
@@ -342,8 +342,8 @@
     },
     {
       "path": "public/foreflight.js",
-      "size_bytes": 10934,
-      "sha256": "83664340ef6117441fc4bca36fa3d68605c43e0eddd9a639847c59bc87ea9ec4"
+      "size_bytes": 10957,
+      "sha256": "5ce135976c322f003dd7e33d35ad461056c521195d8ed747f85af89373a93a47"
     },
     {
       "path": "public/icon-192.png",
