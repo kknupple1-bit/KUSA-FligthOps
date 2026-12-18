@@ -118,8 +118,10 @@ module.exports=function installForeflight(app,{db,requireAuth,id,isoNow,pdfReade
   req.foreflightConnection=c;next();
  }
  function importUrl(req,iid){
-  const proto=req.secure||req.get('x-forwarded-proto')?.split(',')[0].trim()==='https'?'https':'http';
-  const u=new URL(`/foreflight.html?import=${encodeURIComponent(iid)}`,`${proto}://${req.get('host')}`);
+  // ForeFlight imports may arrive through GoDaddy/Airo proxy hosts. Always return
+  // the pilot to the canonical live FlightOps origin instead of reflecting the
+  // request Host header, which can produce a valid path on a non-public host.
+  const u=new URL(`/foreflight.html?import=${encodeURIComponent(iid)}`,'https://flightops.kusaaviation.com');
   if(typeof req.query.airoShareToken==='string'&&req.query.airoShareToken.length<200)u.searchParams.set('airoShareToken',req.query.airoShareToken);
   return u.href;
  }
