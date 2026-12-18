@@ -303,13 +303,33 @@ const root=path.resolve(__dirname,'..');
   // Complete weather first, then retrieve the current notice set before review.
   await page.waitForLoadState('networkidle');
   await page.evaluate(async()=>{await refreshDepartureNotams(true);await refreshNotams();});
-  await page.evaluate(()=>acknowledgeMissionNotams('dest'));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
+  for(const which of ['dest','dep']){
+   const before=signoffPosts;
+   await page.evaluate(()=>showPlatformView('told'));
+   await page.locator('#toldOverall button').filter({hasText:which==='dep'?'DEPARTURE RUNWAY NOTAM REVIEW REQUIRED':'DESTINATION RUNWAY NOTAM REVIEW REQUIRED'}).click({timeout:7000});
+   await page.waitForFunction(which=>document.activeElement?.id==='f50Decision_'+which,which,{timeout:5000});
+   assert.equal(signoffPosts,before,'opening the NOTAM prompt never signs');
+   const recordReview=page.locator('#f50Decision_'+which+' [data-notam-review]');
+   await recordReview.click();
+   await page.waitForFunction(which=>missionNotamReviewed(which),which,{timeout:8000});
+   assert.equal(signoffPosts,before+1);
+  }
+  await page.evaluate(()=>showPlatformView('told'));
+  await page.locator('#toldOverall button').filter({hasText:'OBSTACLE NOTAM REVIEW REQUIRED'}).first().click({timeout:7000});
+  await page.waitForFunction(()=>document.activeElement?.id==='perfObs',null,{timeout:5000});
+  assert.equal(await page.locator('#perfObs').inputValue(),'','navigation cannot choose an obstacle disposition');
   await page.locator('#perfObs').selectOption('true');await page.getByText('Obstacle review recorded:',{exact:false}).waitFor();
   await page.evaluate(async()=>{departureObstacleReview.checked_at='2000-01-01';await evaluateTakeoff();saveCurrentDraft();await flushMissionSyncQueue();});
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'all three reviews survive evaluation after weather is complete');
   assert.equal(await page.evaluate(()=>departureNotams.status==='CHECKED'&&departureObstacleReview.status==='FLAGGED'),true,'both assessments recovered together');
   assert.equal(await page.locator('#fobVerified').isChecked(),true);
   assert.equal(await page.locator('#toldOverall .told-attention-link').count(),0,'same-day synthetic trip has no remaining review gates');
+  // A real saved draft reaches the account-specific mail status without launching another app.
+  await page.evaluate(async()=>{await syncMissionBeforeReview();await shareEditableCurrentTrip();});
+  await page.locator('#missionEmailDialog').waitFor({timeout:5000});
+  await page.waitForFunction(()=>document.getElementById('missionEmailStatus')?.textContent.includes('disabled in Preview'),null,{timeout:6000});
+  assert(await page.locator('#missionEmailSend').isDisabled());
+  await page.locator('#missionEmailClose').click();
   // Routine refresh and a full browser reload must retain current reviews.
   await page.evaluate(async()=>{await refreshToldOperationalData();saveCurrentDraft();await flushMissionSyncQueue();});await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('#depWxSourceBadge').innerText(),'MANUAL','routine refresh preserves controlling pilot-entered weather');
@@ -330,7 +350,7 @@ const root=path.resolve(__dirname,'..');
    const copilotContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
    await copilotContext.route('**/*',mockOperations);
    assert.equal((await copilotContext.request.post(base+'/api/auth/login',{data:{email:'copilot@flightops.invalid',password:pilotPassword}})).status(),200);
-   const copilot=await copilotContext.newPage();await copilot.goto(base+'/?foreflightMission='+encodeURIComponent(mid));
+   const copilot=await copilotContext.newPage();await copilot.goto(base+'/?crewMission='+encodeURIComponent(mid));
    await copilot.waitForFunction(mid=>window.currentMissionMeta?.server_mission_id===mid,mid);await copilot.waitForLoadState('networkidle');
    assert.equal(await copilot.locator('#depWxSourceBadge').innerText(),'MANUAL','co-pilot gets current-day saved manual inputs, not just a label');
    assert.equal(await copilot.evaluate(()=>missionNotamReviewed('dep')),true,'shared gate remains closed for the authorized co-pilot');

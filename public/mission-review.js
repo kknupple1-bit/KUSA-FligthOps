@@ -4,8 +4,60 @@ function openMissionGateReview(aircraft,kind){
  const detail=document.getElementById(aircraft+'Review_'+kind);
  if(!detail)return;
  detail.open=true;
- detail.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
- detail.querySelector('summary').focus({preventScroll:true});
+ const decision=detail.querySelector('.notam-decision');
+ if(decision){
+  syncMissionNotamGate(aircraft+'Canon'+(kind==='dep'?'Dep':'Dest')+'Notam',kind);
+  decision.focus({preventScroll:true});
+  decision.scrollIntoView({block:'center',behavior:'instant'});
+ }else{
+  detail.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  detail.querySelector('summary').focus({preventScroll:true});
+ }
+}
+const notamActionLabel='I’ve reviewed the NOTAMs — Record my review';
+function notamBlockReason(which){
+ const report=which==='dep'?departureNotams:currentNotams;
+ if(report.status!=='CHECKED')return '';
+ if(report.runway_state==='CLOSED')return 'RUNWAY CLOSED';
+ if(report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft))return 'RUNWAY RESTRICTION UNRESOLVED';
+ const kind=which==='dep'?'departure_notam':'destination_notam';
+ return currentCrewReview(kind,missionNotamContext(which))?.outcome==='conflict'?'CREW CONFLICT':'';
+}
+function missionRunwayReviewIssue(aircraft,which){
+ const dep=which==='dep',report=dep?departureNotams:currentNotams;
+ if(report.status==='CHECKED'&&missionNotamAssessmentSatisfied(which))return null;
+ const side=dep?'DEPARTURE':'DESTINATION',stop=notamBlockReason(which);
+ const reason=stop|| (report.status==='CHECKED'?'RUNWAY NOTAM REVIEW REQUIRED':report.status==='CHECKING'?'NOTAMS UPDATING':'NOTAM DATA REQUIRED — RETRY LOOKUP');
+ return {label:side+' '+reason+' →',target:(aircraft==='f9'?'f9Mission':'mission')+(dep?'Departure':'Destination')+'RunwayReview',focus:aircraft+'Decision_'+which,severity:stop?'bad':'warn'};
+}
+// Render a full notice set on both aircraft. Do not displace the pilot's scroll
+// position or replace an active button on the half-second status refresh.
+function updateDecisionContent(region,which,context,state,block){
+ const side=which==='dep'?'Departure':'Destination';
+ const runway=context.runway?'RWY '+context.runway:'Select runway above';
+ const name=side+' • '+(context.airport||'Airport pending')+' • '+runway;
+ const heading=region.querySelector('h4'),count=region.querySelector('.notam-count');
+ if(heading.textContent!==name)heading.textContent=name;
+ region.dataset.state=state;
+ region._displayedReview=reviewContextKey(context);
+ const checked=context.status==='CHECKED',items=checked?context.items:[];
+ const n=items.length;
+ const label=block?'STOP • '+block:checked?n+' NOTAM'+(n===1?'':'s')+(n>1?' • Scroll through all notices':''):context.status==='CHECKING'?'Retrieving notices…':'Refresh NOTAMs to continue';
+ if(count.textContent!==label)count.textContent=label;
+ const list=region.querySelector('.notam-list');
+ const key=JSON.stringify([name,context.status,items]);
+ if(list._noticeKey!==key||(n&&!list.firstElementChild?.firstElementChild)){
+  list._noticeKey=key;
+  list.replaceChildren();
+  if(!n)list.textContent=checked?'No NOTAMs returned for this airport.':'No current notices to review.';
+  items.forEach((item,i)=>{
+   const row=document.createElement('div');row.className='notam-item';
+   const number=document.createElement('span');number.textContent=(i+1)+' / '+n;
+   row.append(number,document.createTextNode(String(item?.raw||item?.text||item?.message||(typeof item==='string'?item:'Notice text unavailable. Refresh NOTAMs.'))));
+   list.append(row);
+  });
+  list.scrollTop=0;
+ }
 }
 function syncMissionNotamGate(id,which){
  const el=document.getElementById(id);if(!el)return;
@@ -14,14 +66,28 @@ function syncMissionNotamGate(id,which){
  const kind=which==='dep'?'departure_notam':'destination_notam',context=missionNotamContext(which),review=currentIndividualReview(kind,context),crewReview=currentCrewReview(kind,context),request=missionReviewRequests.get(kind),crewConflict=crewReview?.outcome==='conflict';
  const automatic=checked&&missionNotamAutomatic(which),reviewed=checked&&(automatic||missionNotamReviewed(which)),unresolved=checked&&report.runway_state==='RESTRICTED'&&!Number.isFinite(report.usable_length_ft);
  el.textContent=closed?'CHECKED • CLOSED':crewConflict?'CREW CONFLICT • BLOCKING':unresolved?'RESTRICTION UNRESOLVED':automatic?'CHECKED • NO RUNWAY IMPACT':reviewed?'REVIEWED':checked?'PILOT REVIEW REQUIRED':report.status==='UNAVAILABLE'?'NOT AVAILABLE':report.status==='CHECKING'?'CHECKING…':'NOT CHECKED';
- el.className=closed||crewConflict?'bad':reviewed&&!unresolved?'ok':'warn';
+ el.className=closed||crewConflict||unresolved?'bad':reviewed&&!unresolved?'ok':'warn';
  const saving=request?.state==='saving',error=request?.key===JSON.stringify(context)&&request.state==='error'?request.error:null;
- document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{button.hidden=automatic;button.disabled=saving||!!review;button.textContent=saving?'Saving review…':review?'Review recorded ✓':crewReview?'Add my acknowledgment':'Record my NOTAM review';});
+ const blocked=closed?'RUNWAY CLOSED':crewConflict?'CREW CONFLICT':unresolved?'RUNWAY RESTRICTION UNRESOLVED':'';
+ const state=blocked?'blocked':saving?'saving':error?'error':review?'recorded':automatic?'screened':!checked||!context.runway?'waiting':crewReview?'crew':'pending';
+ const gateLink=el.parentElement?.querySelector('.gate-action');
+ if(gateLink){
+  const caption=blocked?'View blocking notice →':review||automatic?'View notices →':checked?'Review NOTAMs →':'Open NOTAM lookup →';
+  if(gateLink.textContent!==caption)gateLink.textContent=caption;
+ }
+ document.querySelectorAll?.('[data-notam-review="'+which+'"]').forEach(button=>{
+  const region=button.closest?.('.notam-decision');
+  if(region)updateDecisionContent(region,which,context,state,blocked);
+  button.hidden=automatic;button.disabled=saving||!!review||!checked||!context.runway;
+  const caption=saving?'Saving review…':review?'Review recorded ✓':!checked?'Current NOTAMs required':!context.runway?'Select a runway to review':blocked?'I’ve reviewed the NOTAMs — Record review only':crewReview?'I’ve reviewed the NOTAMs — Add my acknowledgment':notamActionLabel;
+  if(button.textContent!==caption)button.textContent=caption;
+ });
  document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
-  note.className='small '+(error||crewConflict?'bad':crewReview&&!closed&&!unresolved?'ok':'warn');
-  note.textContent=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible below; no separate pilot disposition was recorded or required.':previousReviewNotice(kind)+'Pilot review is required for a possible operational impact or an unclassified notice. Your review is tied to your name, mission revision, runway and current notices. Hard stops remain in effect.';
-  if(!review&&crewReview&&!error&&!saving)note.textContent=crewConflict?'A crew conflict is recorded. The shared gate remains blocking. Your individual acknowledgment has not been recorded.':'The shared crew review is recorded for these inputs and notices. Your individual acknowledgment has not been recorded; you may add it without reopening the shared gate.';
-  const crew=missionCrewReviewNotice(kind,context);if(crew)note.append(document.createTextNode(' '+crew));
+  note.className='small '+(error||blocked?'bad':crewReview&&!closed&&!unresolved?'ok':'warn');
+  let message=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(crewConflict?'The crew conflict remains blocking.':closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible above. no separate pilot disposition was recorded or required.':blocked?'Recording your review cannot clear this stop.':!checked?'Retrieve current NOTAMs before recording a review.':!context.runway?'Select the controlling runway before recording a review.':previousReviewNotice(kind)+'Review all notices for the selected runway. Other gates remain separate.';
+  if(!review&&crewReview&&!error&&!saving&&!blocked)message=crewConflict?'A crew conflict is recorded. The shared gate remains blocking. Your individual acknowledgment has not been recorded.':'The shared crew review is recorded for these inputs and notices. Your individual acknowledgment has not been recorded; you may add it without reopening the shared gate.';
+  const crew=missionCrewReviewNotice(kind,context);if(crew)message+=' '+crew;
+  if(note.textContent!==message)note.textContent=message;
   appendTripDateReviewAction(note);
  });
 }
@@ -190,6 +256,8 @@ function syncObstacleReviewFeedback(){
  const context=missionNotamContext('dep'),review=currentIndividualReview('obstacle_review',context),crewReview=currentCrewReview('obstacle_review',context),request=missionReviewRequests.get('obstacle_review');
  const saving=request?.state==='saving',error=request?.key===JSON.stringify(context)&&request.state==='error'?request.error:null;
  if(!saving)control.value=review?(review.outcome==='conflict'?'false':'true'):(control.value==='false'?'false':'');
+ const panel=control.closest?.('#pilotObstacleReviewControl');
+ if(panel)panel.dataset.state=crewReview?.outcome==='conflict'||review?.outcome==='conflict'||error?'blocked':saving?'saving':review?'recorded':departureNotams.status==='CHECKED'?'pending':'waiting';
  control.disabled=saving;note.className='small '+(error||crewReview?.outcome==='conflict'?'bad':crewReview?'ok':'warn');
  note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
  if(!review&&crewReview&&!saving&&!error)note.textContent=crewReview.outcome==='conflict'?'Crew obstacle conflict is recorded. The shared gate remains blocking.':'The shared crew obstacle review is complete. Your individual acknowledgment has not been recorded.';
@@ -214,7 +282,7 @@ async function recordObstacleReviewSelection(){
  finally{renderDepartureObstacleReview();recalculate();updateToldCard();syncObstacleReviewFeedback();}
 }
 async function evaluateMissionNotams(aircraft,which){
- const detail=document.getElementById(aircraft+'Review_'+which),button=detail?.querySelector('button');
+ const detail=document.getElementById(aircraft+'Review_'+which),button=detail?.querySelector('[data-notam-refresh]');
  if(button){button.disabled=true;button.textContent='Checking…';}
  try{
   if(aircraft==='f9')syncF900BMissionToTOLD();
@@ -239,7 +307,7 @@ function installMissionGateReviews(){
    gate.setAttribute('aria-controls',aircraft+'Review_'+kind);gate.setAttribute('aria-label',title+' — open review');
    gate.addEventListener('click',()=>openMissionGateReview(aircraft,kind));
    gate.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openMissionGateReview(aircraft,kind);}});
-   const action=document.createElement('span');action.className='small gate-action';action.textContent=index<2?'View source →':'Review / Evaluate →';gate.append(action);
+   const action=document.createElement('span');action.className='small gate-action';action.textContent=index<2?'View source →':'Review NOTAMs →';gate.append(action);
    const detail=document.createElement('details');detail.className='mission-gate-review';detail.id=aircraft+'Review_'+kind;
    const summary=document.createElement('summary');summary.textContent=title+' — review details';summary.tabIndex=0;detail.append(summary);
    const body=document.createElement('div');body.className='mission-gate-review-body';detail.append(body);group.append(detail);
@@ -248,10 +316,39 @@ function installMissionGateReviews(){
     const note=document.createElement('p');note.textContent='SOURCE VERIFIED confirms the reference package is loaded. It does not clear runway availability, NOTAMs, weather, loading, or the mission. Review the selected configuration and calculated results in section 7 and TOLD. Missing or source-bounded results remain unavailable.';body.append(note);
    }else{
     const panel=document.getElementById(aircraft==='f50'?(kind==='dep'?'missionDepartureRunwayReview':'missionDestinationRunwayReview'):(kind==='dep'?'f9MissionDepartureRunwayReview':'f9MissionDestinationRunwayReview'));
-    if(panel){body.append(panel);const refresh=panel.querySelector('button');if(refresh){refresh.removeAttribute('onclick');refresh.textContent='Refresh / Evaluate NOTAMs';refresh.addEventListener('click',()=>evaluateMissionNotams(aircraft,kind));}}
-    const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.textContent='Record my NOTAM review';acknowledge.dataset.notamReview=kind;acknowledge.addEventListener('click',()=>acknowledgeMissionNotams(kind));body.append(acknowledge);
-    const personal=document.createElement('p');personal.className='small';personal.dataset.notamReviewNote=kind;personal.setAttribute('role','status');personal.setAttribute('aria-live','polite');personal.textContent='Pilot disposition is required only for a possible operational impact or an unclassified notice. Closures, unresolved restrictions and performance limits remain in effect.';body.append(personal);
-    const note=document.createElement('p');note.className='small';note.textContent='This check applies to the selected airport and runway. CHECKED means data was retrieved; review all notices and runway restrictions below. Opening this panel does not complete the check.';body.prepend(note);
+    if(!panel)return;
+    body.append(panel);
+    const refresh=panel.querySelector('button');
+    if(refresh){
+     refresh.dataset.notamRefresh=kind;refresh.removeAttribute('onclick');refresh.textContent='Refresh / Evaluate NOTAMs';
+     refresh.addEventListener('click',()=>evaluateMissionNotams(aircraft,kind));
+    }
+    const region=document.createElement('section');region.className='notam-decision';region.id=aircraft+'Decision_'+kind;
+    region.tabIndex=-1;region.setAttribute('role','region');
+    const heading=document.createElement('h4');heading.id=region.id+'Title';heading.textContent=title;
+    region.setAttribute('aria-labelledby',heading.id);
+    const count=document.createElement('div');count.className='notam-count';
+    const list=panel.querySelector('.notam-list')||document.createElement('div');
+    list.classList.add('notam-list');list.tabIndex=0;list.setAttribute('role','region');list.setAttribute('aria-label',title+' notices');
+    const acknowledge=document.createElement('button');acknowledge.type='button';acknowledge.textContent=notamActionLabel;acknowledge.dataset.notamReview=kind;acknowledge.disabled=true;
+    acknowledge.setAttribute('aria-describedby',heading.id+' '+region.id+'Note');
+    acknowledge.addEventListener('click',()=>{
+     const context=missionNotamContext(kind);
+     if(region._displayedReview!==reviewContextKey(context)){
+      missionReviewRequests.set(kind==='dep'?'departure_notam':'destination_notam',{key:JSON.stringify(context),state:'error',error:'The inputs or notices changed. Read the current notices and try again.'});
+      refreshMissionReviewDisplays();return;
+     }
+     acknowledgeMissionNotams(kind);
+    });
+    const personal=document.createElement('p');personal.className='small';personal.id=region.id+'Note';personal.dataset.notamReviewNote=kind;personal.setAttribute('role','status');personal.setAttribute('aria-live','polite');
+    region.append(heading,count,list,acknowledge,personal);
+    if(refresh)region.append(refresh);
+    panel.append(region);
+    const gateBox=panel.querySelector('.runway-gate');
+    if(gateBox){
+     const jump=document.createElement('button');jump.type='button';jump.className='notam-jump';jump.textContent='View NOTAMs & review ↓';
+     jump.setAttribute('aria-controls',region.id);jump.addEventListener('click',()=>openMissionGateReview(aircraft,kind));gateBox.append(jump);
+    }
    }
   });
  }
