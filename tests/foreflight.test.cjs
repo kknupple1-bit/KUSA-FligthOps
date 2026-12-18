@@ -146,7 +146,7 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    assert.equal((await api(null,'/api/missions','GET',null,{'X-FlightOps-Upload-Key':key})).status,401);
   });
   await t.test('upload creates private review only; duplicate PDF returns same review',async()=>{
-   const r=await upload(key);assert.equal(r.status,201);iid=new URL(r.open_url).searchParams.get('import');
+   const r=await upload(key);assert.equal(r.status,201);assert.equal(new URL(r.open_url).origin,'https://flightops.kusaaviation.com');iid=new URL(r.open_url).searchParams.get('import');
    assert.equal(db.prepare('SELECT COUNT(*) n FROM missions').get().n,0);
    assert.equal((await upload(key)).open_url,r.open_url);
    assert.equal((await api('other','/api/foreflight/imports/'+iid)).status,404);
@@ -156,7 +156,7 @@ test('upload-only connections and reviewed trip creation enforce identity, acces
    const fresh=await api('pilot','/api/foreflight/connections','POST',{label:'Reconnect test'}),connection=fresh.connection.id,token=fresh.upload_key;
    const before=db.prepare('SELECT * FROM foreflight_connections WHERE id=?').get(connection);
    db.prepare("UPDATE foreflight_connections SET expires_at='2000-01-01' WHERE id=?").run(connection);
-   const expired=await upload(token);assert.equal(expired.status,401);assert.equal(new URL(expired.open_url).searchParams.get('reconnect'),connection);assert.equal(expired.open_url,expired.reconnect_url);assert(!JSON.stringify(expired).includes(token));
+   const expired=await upload(token);assert.equal(expired.status,401);assert.equal(new URL(expired.open_url).origin,'https://flightops.kusaaviation.com');assert.equal(new URL(expired.open_url).searchParams.get('reconnect'),connection);assert.equal(expired.open_url,expired.reconnect_url);assert(!JSON.stringify(expired).includes(token));
    for(const [u,status]of [[null,401],['other',404],['viewer',403],['outsider',403]])assert.equal((await api(u,`/api/foreflight/connections/${connection}/reconnect`,'POST')).status,status);
    assert.equal((await api('pilot',`/api/foreflight/connections/${connection}/reconnect`,'POST',null,{'X-FlightOps-Action':''})).status,403);
    db.prepare('UPDATE sessions SET revoked_at=? WHERE id=?').run(now,'pilots');
