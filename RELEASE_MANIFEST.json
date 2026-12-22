@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
   "build": "5.26.48",
-  "release": "5.26.48-reviews-and-crew.3",
+  "release": "5.26.48-reviews-and-crew.4",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -387,8 +387,8 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 740597,
-      "sha256": "55f5703c602dc2d7509f3f0ec4c8ab0a3b7fa0c63f74244ffceb20fc7d5c2ddd"
+      "size_bytes": 746706,
+      "sha256": "e128e9fbc7240606c19fcba44b172160d27b09cb325bf7c2ddec8357dbe7a97f"
     },
     {
       "path": "public/invite.html",
@@ -417,8 +417,8 @@
     },
     {
       "path": "public/mission-review.css",
-      "size_bytes": 9505,
-      "sha256": "705e2a3ad30bc131e4df2cc21e16bece7416258b00248cc8df71142c28252306"
+      "size_bytes": 9923,
+      "sha256": "148acdd71b8893911ed25f373c9dd0a0097d744a404d201fa04305a32f69ad96"
     },
     {
       "path": "public/mission-review.js",
@@ -442,8 +442,8 @@
     },
     {
       "path": "public/review-basis.js",
-      "size_bytes": 3688,
-      "sha256": "f89ea9ba3986cbf43b64b6ba4ec755f0402564e8647eb1cf7ad6311db1247bf3"
+      "size_bytes": 3919,
+      "sha256": "7ed5b3790c1d8197589fa7890076c89e4ede96e6203423c94ad9553c3b8fc867"
     },
     {
       "path": "public/sw.js",

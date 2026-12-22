@@ -10,7 +10,12 @@
  function stateInputs(state){
   const s=clone(state);for(const key of ['fob_verified','low_fuel_confirmed','departure_notam_state','destination_notam_state'])delete s[key];
   if(s.performance_mode==='LIVE')delete s.what_if;
-  if(s.f900b)delete s.f900b.fob_verified;
+  if(s.f900b){
+   delete s.f900b.fob_verified;
+   for(const key of ['takeoff_wind_kt','takeoff_slope_pct','takeoff_runway_ft','landing_runway_ft']){
+    const v=s.f900b[key];if(typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v)))s.f900b[key]=Number(v);
+   }
+  }
   if(s.offline_mission_package){delete s.offline_mission_package.saved_at;const data=s.offline_mission_package.data;if(data)for(const key of ['departure','destination','alternate'])if(data[key])data[key]=reportInputs(data[key]);}
   // live is the weather editor's backing copy. Effective reports already live
   // in offline_mission_package.data; filling this buffer is not a plan change.

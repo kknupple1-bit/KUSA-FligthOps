@@ -2291,6 +2291,7 @@ The chart shows the <b>takeoff CG point</b>, the actual modeled <b>CG path as fu
 </details>
 </div>
 </div>
+<div class="crew-sync-line" hidden><span role="status"></span><button type="button" hidden>Check again</button></div>
 <div class="callout small" id="toldOverall" style="margin-bottom:14px">Load mission and calculate performance.</div>
 <div class="told-operational-stack">
 <section aria-labelledby="toldTakeoffHeading" class="told-op-panel takeoff">
@@ -3030,6 +3031,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 </div>
 <div class="callout small warn"><b>DEVELOPMENT / VALIDATION ONLY.</b> QRH1 Rev02 data are interpolated only inside published pressure-altitude, temperature and weight cells. Airport/runway/weather/NOTAM infrastructure and verification gates are active. DTM9823 wind and runway-slope corrections are active and source-bounded inside the validated chart panels; out-of-panel cases remain source-locked. N699BG aircraft-specific W&amp;B is active using the June 6, 2024 empty-weight revision and DTM9821 Version 11 / no-XTK2 / SB F900-139 loading configuration.</div>
 </div>
+<div class="crew-sync-line" hidden><span role="status"></span><button type="button" hidden>Check again</button></div>
 <div class="callout small" id="f9ToldOverall">Falcon 900B operational checks loading…</div>
 <div class="told-operational-stack" style="margin-top:14px">
 <section aria-labelledby="f9TakeoffHeading" class="told-op-panel takeoff">
@@ -4301,6 +4303,7 @@ function renderF900BLanding(prefix,out,factor,structuralGate=true){
  const climbReady=[out.approach_climb_gradient_pct,out.landing_climb_gradient_pct].every(Number.isFinite);
  let status,tone="warn";
  if(structuralGate&&Number.isFinite(out.weight)&&out.weight>42000){status="NO-GO • OVER 42,000 LB MLW";tone="bad"}
+ else if(out.source_locked)status="SOURCE LOCKED • ABNORMAL LANDING DATA UNAVAILABLE";
  else if(!fieldReady)status=f9SourceLockText(out.pa,out.temp,out.weight,"landing",{anti_ice:out.antiIce});
  else if(!Number.isFinite(out.runway))status="RUNWAY REQUIRED";
  else if(margin<0){status="NO-GO • REQUIRED DISTANCE EXCEEDS RUNWAY";tone="bad"}
@@ -4379,7 +4382,7 @@ function f9UpdateFOBVerificationUI(){
 function f9FOBVerificationChanged(){
  const fob=Math.max(0,Number($("f9mFOB")?.value)||0),cb=$("f9mFOBVerified");
  if(cb&&fob<=0)cb.checked=false;
- f9UpdateFOBVerificationUI();f9UpdateOperationalGate();scheduleDraftSave();
+ f9UpdateFOBVerificationUI();f9UpdateOperationalGate();renderF9ToldAttentionIssues();scheduleDraftSave();
 }
 function f9Section1ReturnBurnChanged(){
  const v=Math.max(0,Number($("f9mReturnBurn")?.value)||0);if($("f9ReturnBurn"))$("f9ReturnBurn").value=v;refreshF900BMission();scheduleDraftSave();
@@ -4414,9 +4417,10 @@ function f9RunwayPerformanceGate(){
  const depAvail=Number(departureNotams?.usable_length_ft||dep?.length_ft),destAvail=Number(currentNotams?.usable_length_ft||dest?.length_ft);
  const bfl=f9DistanceFromText("f9BFL"),retReq=f9DistanceFromText("f9EmerRequired"),ldgReq=f9DistanceFromText("f9LdgRequired");
  const depOpen=!!dep&&depState!=="CLOSED",destOpen=!!dest&&destState!=="CLOSED";
- const toOK=depOpen&&Number.isFinite(depAvail)&&Number.isFinite(bfl)&&depAvail>=bfl;
- const retOK=depOpen&&Number.isFinite(depAvail)&&Number.isFinite(retReq)&&depAvail>=retReq;
- const ldgOK=destOpen&&Number.isFinite(destAvail)&&Number.isFinite(ldgReq)&&destAvail>=ldgReq;
+ const passed=id=>/^FIELD PASS\b/.test(String($(id)?.textContent||""));
+ const toOK=depOpen&&passed("f9ToStatus")&&Number.isFinite(depAvail)&&Number.isFinite(bfl)&&depAvail>=bfl;
+ const retOK=depOpen&&passed("f9EmerStatus")&&Number.isFinite(depAvail)&&Number.isFinite(retReq)&&depAvail>=retReq;
+ const ldgOK=destOpen&&passed("f9LdgStatus")&&Number.isFinite(destAvail)&&Number.isFinite(ldgReq)&&destAvail>=ldgReq;
  return{ok:toOK&&retOK&&ldgOK,toOK,retOK,ldgOK,depAvail,destAvail,bfl,retReq,ldgReq,depState,destState};
 }
 function f9PassengerSeatIds(){return Array.from({length:12},(_,i)=>`f9wb_pax${i+1}`)}
@@ -4497,11 +4501,18 @@ async function f9ApplyManualWeather(){
  f9ApplyMissionEnvironment();await refreshF900BMission();f9UpdateWeatherSourceBadges();f9UpdateOperationalGate();f9RenderMissionParity();f9RenderCanonicalParityFields();scheduleDraftSave();const ms=$("f9ManualWxStatus");if(ms)ms.textContent=weatherSourceState(which).mode==="MANUAL"?`MANUAL WEATHER UPDATED ${new Date(manualWeather[which].entered_at).toLocaleString()}`:"LIVE weather restored.";f9UpdateManualWeatherActionButton();
 }
 
+function f9ManualReportActive(which,point){
+ const dep=which==="dep",st=manualWeather?.[which],report=point?.metar;
+ const airport=cleanICAO($(dep?"f9mDep":"f9mDest")?.value);
+ return !!airport&&report?.manual===true&&airport===cleanICAO(report.icao||point?.icao||point?.airport?.ident)&&
+   st?.mode==="MANUAL"&&st.applied===true&&!!st.entered_at&&st.entered_at===report.obs_time&&
+   !!$(dep?"f9mDepManualWxVerified":"f9mDestManualWxVerified")?.checked;
+}
 function f9UpdateOperationalGate(){
  const wb=window.f900bWBLatest;const verified=f9UpdateFOBVerificationUI();
  const pax=f9SyncPassengerStatus();const wbOK=!!wb?.ok&&pax.ok;f9SetTone("f9GateWB",wbOK?"PASS":"CHECK",wbOK?"ok":"bad");f9Put("f9GateWBNote",wbOK?`TOW ${Math.round(wb.tow).toLocaleString()} lb • CG ${wb.tcg?.pct?.toFixed(2)}% MAC • LDG ${Math.round(wb.ldw).toLocaleString()} lb / ${wb.lcg?.pct?.toFixed(2)}% MAC • PAX ${pax.loaded}/${pax.requested}`:(!pax.ok?`Passenger loading mismatch — ${pax.requested} entered / ${pax.loaded} seated`:"Structural/load/CG check incomplete"));
  const fob=Number($("f9mFOB")?.value),wbFob=Number($("f9wbFuel")?.value),missionFuel=Number($("f9mMissionFuel")?.value),wbTrip=Number($("f9wbTripBurn")?.value);const fuelMatch=Number.isFinite(fob)&&Number.isFinite(wbFob)&&Math.abs(fob-wbFob)<1&&Number.isFinite(missionFuel)&&Number.isFinite(wbTrip)&&Math.abs(missionFuel-wbTrip)<1;const fuelOK=fuelMatch&&fob>0&&missionFuel>=0&&missionFuel<=fob&&verified&&!!wb?.loadOK;f9SetTone("f9GateFOB",fuelOK?"PASS":"CHECK",fuelOK?"ok":"bad");f9Put("f9GateFOBNote",fuelOK?`${Math.round(fob).toLocaleString()} lb verified • taxi ${Math.round(Number($("f9wbTaxi")?.value)||0).toLocaleString()} • trip ${Math.round(missionFuel).toLocaleString()} • landing FOB ${Math.round(wb?.ldgFuel||0).toLocaleString()} lb`:(fuelMatch?"FOB/mission fuel require pilot verification and valid fuel plan":"Mission and W&B fuel values are not reconciled"));
- const dep=selectedRunwayObj("dep"),dest=selectedRunwayObj("dest"),depAge=f9MetarAgeMinutes(missionData?.departure),destAge=f9MetarAgeMinutes(missionData?.destination),depManual=!!$("f9mDepManualWxVerified")?.checked,destManual=!!$("f9mDestManualWxVerified")?.checked;const depWx=(Number.isFinite(depAge)&&depAge<=90)||depManual,destWx=(Number.isFinite(destAge)&&destAge<=90)||destManual;const wxFields=Number.isFinite(f9Num("f9mToPA"))&&Number.isFinite(f9Num("f9mToTemp"))&&Number.isFinite(f9Num("f9mLdgPA"))&&Number.isFinite(f9Num("f9mLdgTemp"));const wxOK=!!dep&&!!dest&&wxFields&&depWx&&destWx;f9SetTone("f9GateWx",wxOK?"PASS":"CHECK",wxOK?"ok":"bad");f9Put("f9GateWxNote",wxOK?`DEP ${depManual?"MANUAL VERIFIED":`METAR ${Math.round(depAge)} min`} • DEST ${destManual?"MANUAL VERIFIED":`METAR ${Math.round(destAge)} min`}`:`Current METAR ≤90 min or explicit manual verification required at both airports`);
+ const dep=selectedRunwayObj("dep"),dest=selectedRunwayObj("dest"),depAge=f9MetarAgeMinutes(missionData?.departure),destAge=f9MetarAgeMinutes(missionData?.destination),depManual=f9ManualReportActive("dep",missionData?.departure),destManual=f9ManualReportActive("dest",missionData?.destination);const depWx=missionData?.departure?.metar?.manual?depManual:(Number.isFinite(depAge)&&depAge<=90),destWx=missionData?.destination?.metar?.manual?destManual:(Number.isFinite(destAge)&&destAge<=90);const wxFields=Number.isFinite(f9Num("f9mToPA"))&&Number.isFinite(f9Num("f9mToTemp"))&&Number.isFinite(f9Num("f9mLdgPA"))&&Number.isFinite(f9Num("f9mLdgTemp"));const wxOK=!!dep&&!!dest&&wxFields&&depWx&&destWx;f9SetTone("f9GateWx",wxOK?"PASS":"CHECK",wxOK?"ok":"bad");f9Put("f9GateWxNote",wxOK?`DEP ${depManual?"MANUAL VERIFIED":`METAR ${Math.round(depAge)} min`} • DEST ${destManual?"MANUAL VERIFIED":`METAR ${Math.round(destAge)} min`}`:`Current METAR ≤90 min or explicit manual verification required at both airports`);
  const depNotamOK=departureNotams?.status==="CHECKED"&&departureNotams?.runway_state!=="CLOSED"&&missionNotamAssessmentSatisfied("dep"),destNotamOK=currentNotams?.status==="CHECKED"&&currentNotams?.runway_state!=="CLOSED"&&missionNotamAssessmentSatisfied("dest"),notamOK=depNotamOK&&destNotamOK;f9SetTone("f9GateNotam",notamOK?"PASS":"CHECK",notamOK?"ok":"bad");f9Put("f9GateNotamNote",notamOK?`DEP ${departureNotams.runway_state||"OPEN"} • DEST ${currentNotams.runway_state||"OPEN"}`:(departureNotams?.runway_state==="CLOSED"||currentNotams?.runway_state==="CLOSED"?"Selected runway CLOSED by current NOTAM assessment":[!depNotamOK?"Departure":null,!destNotamOK?"Destination":null].filter(Boolean).join(" + ")+" FAA NMS review required"));
  const rp=f9RunwayPerformanceGate();f9SetTone("f9GateRunwayPerf",rp.ok?"PASS":"CHECK",rp.ok?"ok":"bad");let rpWhy="";if(!rp.ok){const why=[];if(!Number.isFinite(rp.bfl))why.push("NO TAKEOFF BFL SOLUTION");else if(!rp.toOK)why.push(`TAKEOFF MARGIN ${Number.isFinite(rp.depAvail)?Math.round(rp.depAvail-rp.bfl).toLocaleString()+" ft":"UNAVAILABLE"}`);if(!Number.isFinite(rp.retReq))why.push("NO RETURN LANDING SOLUTION");else if(!rp.retOK)why.push(`RETURN MARGIN ${Number.isFinite(rp.depAvail)?Math.round(rp.depAvail-rp.retReq).toLocaleString()+" ft":"UNAVAILABLE"}`);if(!Number.isFinite(rp.ldgReq))why.push("NO DEST LANDING SOLUTION");else if(!rp.ldgOK)why.push(`DEST MARGIN ${Number.isFinite(rp.destAvail)?Math.round(rp.destAvail-rp.ldgReq).toLocaleString()+" ft":"UNAVAILABLE"}`);rpWhy=why.join(" • ")||"Positive source-bounded runway margins required";}f9Put("f9GateRunwayPerfNote",rp.ok?`TO +${Math.round(rp.depAvail-rp.bfl).toLocaleString()} ft • RETURN +${Math.round(rp.depAvail-rp.retReq).toLocaleString()} ft • LDG +${Math.round(rp.destAvail-rp.ldgReq).toLocaleString()} ft`:rpWhy);
  const retWeight=f9DistanceFromText("f9EmerWeight"),retStatus=$("f9EmerStatus")?.textContent||"",returnOK=Number.isFinite(retWeight)&&retWeight<=42000&&rp.retOK&&!/NO-GO|UNAVAILABLE|REQUIRED|SOURCE LOCKED/i.test(retStatus);f9SetTone("f9GateReturn",returnOK?"PASS":"CHECK",returnOK?"ok":"bad");f9Put("f9GateReturnNote",returnOK?`${Math.round(retWeight).toLocaleString()} lb • required ${Math.round(rp.retReq).toLocaleString()} / usable ${Math.round(rp.depAvail).toLocaleString()} ft`:"Valid emergency-return weight, landing solution and runway margin required");
@@ -4937,7 +4948,7 @@ function renderToldAttentionIssues(items,code="N33AP"){
   }
   if(focused)(box.querySelectorAll("button")[index]||box).focus({preventScroll:true});
  }
- if(typeof updateReviewTrail==="function")updateReviewTrail();
+ if(typeof updateReviewTrail==="function"){updateReviewTrail();displayCrewSync();}
 }
 function renderF9ToldAttentionIssues(){
  const box=$("f9ToldOverall");if(!box)return;
@@ -5104,7 +5115,7 @@ function showPlatformView(view,options={}){
    }));
    checkActiveCrewReviews();
   }
-  updateReviewTrail();persistRefreshContext();
+  updateReviewTrail();displayCrewSync();persistRefreshContext();
  }
 }
 function showAppTab(tab){ showPlatformView(tab); } // backward compatibility
@@ -5286,7 +5297,44 @@ function updateLocalMissionRecord(id,patch){
   updateCloudSyncStatus();
   if(patch.server_signoffs&&window.currentMissionMeta?.id===id&&typeof refreshMissionReviewDisplays==="function")requestAnimationFrame(()=>{renderDepartureObstacleReview();refreshMissionReviewDisplays();});
 }
+function displayCrewSync(){
+ const meta=window.currentMissionMeta;
+ if(!meta?.id||typeof document.querySelectorAll!=="function")return;
+ const rec=findLocalMissionRecord(meta.id);
+ const conflict=rec?.server_sync_state==="conflict";
+ const unauthorized=rec?.server_sync_state==="auth_required"||rec?.server_sync_state==="wrong_account"||
+  (!!rec?.server_access_user_id&&rec.server_access_user_id!==cloudSyncUser?.id);
+ const pending=!rec?.server_mission_id||rec.server_sync_state!=="synced"||getMissionSyncQueue().some(x=>x.local_id===meta.id);
+ const failed=!!meta.crewCheckFailed;
+ const issue=conflict||unauthorized||!navigator.onLine||failed;
+ const verified=meta.crewCheckedRevision===rec?.server_revision&&meta.crewCheckedMission===rec?.server_mission_id&&!!meta.crewCheckedAt;
+ const message=conflict?"Draft conflict. Local changes kept. Check Flight Plans before reviewing.":
+  unauthorized?"Sign in again to check this crew’s reviews.":!navigator.onLine?"Offline. Showing this device’s saved reviews.":
+  failed?"Crew reviews could not be refreshed. Showing the last saved copy.":
+  pending?"Draft changes waiting to sync":verified?"Crew reviews checked at "+new Date(meta.crewCheckedAt).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):"Crew reviews awaiting a cloud check";
+ for(const line of document.querySelectorAll(".crew-sync-line")){
+  line.hidden=false;
+  line.className="crew-sync-line "+(conflict?"bad":issue||pending||!verified?"warn":"");
+  const label=line.querySelector("span"),btn=line.querySelector("button");
+  if(label.textContent!==message)label.textContent=message;
+  btn.hidden=!issue||!navigator.onLine;
+  btn.textContent=conflict?"Flight Plans":unauthorized?"Account":"Check again";
+  btn.onclick=()=>conflict?showPlatformView("archive"):unauthorized?$("accountTabBtn").click():checkActiveCrewReviews();
+  const box=line.nextElementSibling;
+  if(box?._openItems?.length===0){
+   const ok=!issue&&!pending&&verified;
+   box.className="callout small "+(ok?"ok":conflict?"bad":"warn");
+   const title=ok?"TOLD OPERATIONAL SUMMARY CURRENT — review all values before use.":"No open items on this device. Shared status unconfirmed.";
+   if(box.textContent!==title)box.textContent=title;
+  }
+ }
+ for(const el of document.querySelectorAll(".mission-review-progress")){
+  if(issue){el.hidden=false;el.textContent=conflict?"Sync conflict":!navigator.onLine?"Offline":"Check sync";el.dataset.unsynced="yes";}
+  else if(el.dataset.unsynced){delete el.dataset.unsynced;if(typeof updateReviewTrail==="function")updateReviewTrail();}
+ }
+}
 function updateCloudSyncStatus(text=null,kind=null){
+  displayCrewSync();
   const el=$("cloudSyncStatus");if(!el)return;
   if(text){el.textContent=text;el.className="small "+(kind||"warn");return}
   const q=getMissionSyncQueue();
@@ -5580,7 +5628,13 @@ async function hydrateCloudDrafts({render=false}={}){
   }
   const newest=(a,b)=>String(b.updated_at||b.completed_at||"").localeCompare(String(a.updated_at||a.completed_at||""));
   saveHydratedMissionLists(drafts.sort(newest),archive.sort(newest));
-  if(window.currentMissionMeta?.id&&typeof refreshMissionReviewDisplays==="function"){refreshMissionReviewDisplays();updateCloudSyncStatus();}
+  if(window.currentMissionMeta?.id&&typeof refreshMissionReviewDisplays==="function"){
+    const local=findLocalMissionRecord(window.currentMissionMeta.id);
+    const snapshot=lists[0].find(s=>s.id===local?.server_mission_id);
+    if(snapshot)confirmCrewSnapshot(snapshot.id,snapshot.revision);
+    else if(local?.server_mission_id)window.currentMissionMeta.crewCheckFailed=true;
+    refreshMissionReviewDisplays();updateCloudSyncStatus();
+  }
   if(render)renderArchive();
   return {drafts:lists[0].length,archived:lists[1].length};
 }
@@ -5629,6 +5683,12 @@ async function refreshFlightPlans(){renderArchive();return reconcileCloudDrafts(
 // While flying through the form, pull the open draft's signoffs without
 // overwriting local inputs. Never apply a response to another account or trip.
 let observingCrew=null;
+function confirmCrewSnapshot(mid,revision){
+ const active=window.currentMissionMeta,local=active?.id&&findLocalMissionRecord(active.id);
+ if(!local||local.server_mission_id!==mid||local.server_revision!==revision)return;
+ Object.assign(active,{crewCheckedMission:mid,crewCheckedRevision:revision,crewCheckedAt:Date.now(),crewCheckFailed:false});
+ updateCloudSyncStatus();
+}
 async function checkActiveCrewReviews(){
  const meta=window.currentMissionMeta,uid=cloudSyncUser?.id;
  if(!uid||!meta?.id||meta.completed||!navigator.onLine||document.hidden)return;
@@ -5644,16 +5704,17 @@ async function checkActiveCrewReviews(){
   if(m?.id!==mid||m.status!=='draft')throw new Error('Unable to confirm draft');
   if(m.revision<local.server_revision)return;
   if(m.revision>local.server_revision){
-   if(local.server_sync_state==='synced'&&!getMissionSyncQueue().some(x=>x.local_id===id)){
-    await reconcileCloudDrafts();
-   }
+   if(local.server_sync_state==='synced'&&!getMissionSyncQueue().some(x=>x.local_id===id))await reconcileCloudDrafts();
+   if(window.currentMissionMeta?.id!==id||cloudSyncUser?.id!==uid)return;
+   if(findLocalMissionRecord(id)?.server_revision!==m.revision)throw new Error('A newer revision is available');
+   confirmCrewSnapshot(mid,m.revision);
    return;
   }
   const patch=mergeMissionReviews(local,{server_revision:m.revision,server_signoffs:m.signoffs||[]});
   if(patch&&JSON.stringify(local.server_signoffs||[])!==JSON.stringify(patch.server_signoffs))updateLocalMissionRecord(id,patch);
-  if(window.currentMissionMeta?.id===id){delete meta.crewCheckFailed;updateCloudSyncStatus();}
+  if(window.currentMissionMeta?.id===id)confirmCrewSnapshot(mid,m.revision);
  }catch{
-  if(window.currentMissionMeta?.id===id&&cloudSyncUser?.id===uid){meta.crewCheckFailed=true;updateCloudSyncStatus();}
+  if(window.currentMissionMeta?.id===id&&cloudSyncUser?.id===uid){window.currentMissionMeta.crewCheckFailed=true;updateCloudSyncStatus();}
  }finally{if(observingCrew===request)observingCrew=null;}
 }
 function refreshFlightPlansOnReturn(){
@@ -5850,6 +5911,10 @@ function configuredMissionNumber(value,fallback){
  return value!==null&&value!==undefined&&String(value).trim()!==""&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):fallback;
 }
 function resetConfiguredMissionDefaults(aircraft){
+ if(aircraft==="F900B"){
+  for(const id of ["f9mDepManualWxVerified","f9mDestManualWxVerified"])if($(id))$(id).checked=false;
+  for(const id of [...f9PassengerSeatIds(),"f9mTotalBag","f9wb_bagfront","f9wb_bagrear","f9wb_bagdocs"])if($(id))$(id).value=0;
+ }
  const fields=aircraft==="F900B"?{f9mCaptainWt:170,f9mFOWt:170,f9wb_pilot:170,f9wb_copilot:170,f9mTaxiFuel:200,f9wbTaxi:200}:{captWt:190,foWt:190,taxiFuel:200};
  for(const [id,fallback] of Object.entries(fields)){const el=$(id);if(el)el.value=configuredMissionNumber(el.defaultValue,fallback);}
  if($("perfObs"))$("perfObs").value="";
@@ -5857,6 +5922,9 @@ function resetConfiguredMissionDefaults(aircraft){
 function resetMissionForNewTrip(){
  resetConfiguredMissionDefaults("N33AP");
  ["manualUsableLda","manualRunwayStatusOverride","manualNotamNote"].forEach(id=>{if($(id))$(id).value="";});
+ passengers=[];seatAssignments=Array(9).fill(null);
+ if($("paxRequested"))$("paxRequested").value=0;
+ setBaggageFromTotal(0);renderSeating();
  // Mission-identifying fields
  $("dep").value="";$("dest").value="";$("alt").value="";
  if($("toAntiIce"))$("toAntiIce").value="OFF";
@@ -6970,7 +7038,8 @@ function updateToldCard(){
  const emergencyAvailable=Number.isFinite(depRunwayEval.usable)?depRunwayEval.usable:null;
  const emergencyMargin=Number.isFinite(emergencyRequired)&&Number.isFinite(emergencyAvailable)?emergencyAvailable-emergencyRequired:null;
  let emergencyStatus="PASS";
- if(!dr)emergencyStatus="RUNWAY REQUIRED";
+ if(depRunwayEval.state==="CLOSED")emergencyStatus="NO-GO • SELECTED DEPARTURE RUNWAY CLOSED";
+ else if(!dr)emergencyStatus="RUNWAY REQUIRED";
  else if(Number.isFinite(emergencyWeight)&&emergencyWeight>maxLand)emergencyStatus="OVER MAX LANDING WEIGHT";
  else if(!Number.isFinite(emergencyRequired))emergencyStatus=Number.isFinite(emergencyVref)?"VREF READY • LANDING DISTANCE SOURCE LOCKED":"SOURCE LOCKED";
  else if(!Number.isFinite(emergencyAvailable))emergencyStatus="RUNWAY DATA REQUIRED";
@@ -7020,6 +7089,7 @@ function updateToldCard(){
  const issues=[];
  if(!$("fobVerified")?.checked)issues.push({label:"FOB VERIFICATION REQUIRED",target:"missionSetupSection",focus:"fobVerified"});
  for(const which of ["dep","dest"])if(weatherMissingFields(which).length)issues.push({label:(which==="dep"?"DEPARTURE":"DESTINATION")+" WEATHER REQUIRED — COMPLETE BEFORE NOTAM REVIEW",target:"manualWeatherCard",focus:"manualWxOAT",weatherStation:which});
+ if(c.withinLimits===false)issues.push({label:"W&B • CHECK STRUCTURAL WEIGHTS, BAGGAGE AND CG LIMITS",severity:"bad",target:"envStatus",focus:"envStatus"});
  if(c.fuelOK===false)issues.push({label:"TAXI + TRIP BURN EXCEEDS FUEL ON BOARD",severity:"bad",target:"missionSetupSection",focus:"missionFuel"});
  if(passengers.length!==seatAssignments.filter(Boolean).length)issues.push({label:"PASSENGER SEATING CHECK REQUIRED",target:"missionPassengerSection",focus:"seatActionMessage"});
  if(!dr||!lr)issues.push({label:"RUNWAY SELECTION REQUIRED",target:"missionSetupSection",focus:!dr?"depRunway":"destRunway"});
@@ -7046,13 +7116,15 @@ function updateToldCard(){
    issues.push({label:"LANDING • "+lts,severity:"bad",target:"missionLandingPerformanceSection",focus:"landConfig"});
  else if(!landingStop&&/PENDING|LOCKED|PARTIAL/.test(lts))issues.push({label:"LANDING LIMITS NOT FULLY EVALUATED",target:"missionLandingPerformanceSection",focus:"landConfig"});
  const emergencyStop=/NO[- ]GO|OVER MAX/.test(emergencyStatus);
- if(emergencyStatus!=="PASS"&&dr)issues.push({label:"EMERGENCY RETURN • "+emergencyStatus,severity:emergencyStop?"bad":"warn",target:"missionSetupSection",focus:"emerReturnBurn"});
- setToldActionableStatus($("opEmerStatus"),emergencyStatus==="PASS"?null:"missionSetupSection",dr?"emerReturnBurn":"depRunway","N33AP");
+ const returnClosure=/CLOSED/.test(emergencyStatus)&&depReviewIssue?.severity==="bad";
+ if(emergencyStatus!=="PASS"&&dr&&!returnClosure)issues.push({label:"EMERGENCY RETURN • "+emergencyStatus,severity:emergencyStop?"bad":"warn",target:"missionSetupSection",focus:"emerReturnBurn"});
+ setToldActionableStatus($("opEmerStatus"),returnClosure?depReviewIssue.target:emergencyStatus==="PASS"?null:"missionSetupSection",returnClosure?depReviewIssue.focus:dr?"emerReturnBurn":"depRunway","N33AP");
  renderToldAttentionIssues(issues);
 
  // Make section-level warning / no-go badges actionable too.
  let takeoffTarget=null,takeoffFocus=null;
- if(n1Only){takeoffTarget=n1Issue?.target||"manualWeatherCard";takeoffFocus=n1Issue?.focus||"manualWxActionBtn";}
+ if(/CLOSED/.test(ts)&&depReviewIssue){takeoffTarget=depReviewIssue.target;takeoffFocus=depReviewIssue.focus;}
+ else if(n1Only){takeoffTarget=n1Issue?.target||"manualWeatherCard";takeoffFocus=n1Issue?.focus||"manualWxActionBtn";}
  else if(ts.includes("OBSTACLE")){takeoffTarget="missionPilotReviewPanel";takeoffFocus="perfObs";}
  else if(ts.includes("NOTAM")&&depReviewIssue){takeoffTarget=depReviewIssue.target;takeoffFocus=depReviewIssue.focus;}
  else if(ts.includes("PENDING")||ts.includes("LOCKED")||takeoffStop){takeoffTarget="missionPilotReviewPanel";takeoffFocus="missionTakeoffEvaluateBtn";}
@@ -7443,6 +7515,9 @@ function syncTakeoffSection(){
    return a;
  }
 
+ if(effectiveDepartureRunwayAssessment().state==="CLOSED"){
+   $("toStatus").textContent="NO-GO • SELECTED DEPARTURE RUNWAY CLOSED";$("toStatus").className="bad";updateDepartureRunwayAssessment();return a;
+ }
  if(runwayCondition==="WET"){
    $("toStatus").textContent="WET SELECTED • BFL/V1 SOURCE LOCKED";$("toStatus").className="warn";
    $("toLimit").textContent=`WET RUNWAY • ${d.label} • ${a.msg}`;
@@ -7467,9 +7542,9 @@ function syncTakeoffSection(){
  }
 
  const pending=[];
- const depAssessment=effectiveDepartureRunwayAssessment();
- if(depAssessment.state==="CLOSED"){
-   $("toStatus").textContent="NO-GO • SELECTED DEPARTURE RUNWAY CLOSED";$("toStatus").className="bad";updateDepartureRunwayAssessment();return a;
+ if(Number.isFinite(a.bfl)&&Number.isFinite(usableDep)&&a.bfl>usableDep){
+   $("toStatus").textContent="NO-GO • BFL EXCEEDS USABLE RUNWAY";$("toStatus").className="bad";
+   $("toLimit").textContent="Balanced field length exceeds available runway";return a;
  }
  if(departureNotams.status!=="CHECKED"||!missionNotamAssessmentSatisfied("dep"))pending.push("DEPARTURE NOTAM REVIEW");
  if(!Number.isFinite(autoFieldWt))pending.push("FIELD LIMIT");
@@ -7626,11 +7701,12 @@ function recalculate(){
  const seatMatch=requested===seatedCount,fuelOK=taxi<=fob&&reserve>=0;
  const toFl=interp(fwd,tow),toAl=interp(aft,tow),ldFl=interp(fwd,landing),ldAl=interp(aft,landing);
  const cgPathOK=burnPath.length?burnPath.every(p=>p.pct>=interp(fwd,p.weight)&&p.pct<=interp(aft,p.weight)):false;
- const wbMathOK=fuelOK&&seatMatch&&pct>=fl&&pct<=al&&takeoffPct>=toFl&&takeoffPct<=toAl&&landingPct>=ldFl&&landingPct<=ldAl&&cgPathOK&&zfw<=maxZFW&&ramp<=maxRamp&&tow<=maxTO&&landing<=maxLand&&bd.overflow<=0;
+ const withinLimits=pct>=fl&&pct<=al&&takeoffPct>=toFl&&takeoffPct<=toAl&&landingPct>=ldFl&&landingPct<=ldAl&&cgPathOK&&zfw<=maxZFW&&ramp<=maxRamp&&tow<=maxTO&&landing<=maxLand&&bd.overflow<=0;
+ const wbMathOK=fuelOK&&seatMatch&&withinLimits;
  const wbOK=wbMathOK&&fobVerified;
  const lowLandingFuel=landingFuel<3000;
  const lowLandingFuelConfirmed=!lowLandingFuel || !!$("lowFuelConfirm")?.checked;
- latestCalc={zfw,ramp,tow,landing,landingFuel,reserve,fuelOK,pct,takeoffPct,landingPct,takeoffArm,landingArm,burnPath,wbOK,lowLandingFuel,lowLandingFuelConfirmed};
+ latestCalc={zfw,ramp,tow,landing,landingFuel,reserve,fuelOK,pct,takeoffPct,landingPct,takeoffArm,landingArm,burnPath,withinLimits,wbOK,lowLandingFuel,lowLandingFuelConfirmed};
 
  $("paxRequestedDisplay").textContent=requested;
  $("paxSeatedDisplay").textContent=seatedCount;
@@ -8490,16 +8566,17 @@ function normRunwayId(v){
 }
 function selectedRunwayMention(raw,runwayId){
  const id=normRunwayId(runwayId);if(!id)return /\bRWY\b|\bRUNWAY\b/.test(raw);
- if(/\b(?:AD|AERODROME|AIRPORT|ALL\s+(?:RWYS?|RUNWAYS?)|(?:RWYS?|RUNWAYS?)\s+ALL)\s+(?:CLSD|CLOSED)\b/.test(raw))return true;
+ if(/\b(?:AD(?: AP)?|AERODROME|AIRPORT|ALL\s+(?:RWYS?|RUNWAYS?)|(?:RWYS?|RUNWAYS?)\s+ALL)\s+(?:CLSD|CLOSED)\b/.test(raw))return true;
  if(/\b(?:RWY|RUNWAY)\s+\d{1,2}[LCR]?\s+(?:AND|,)\s*\d{1,2}/.test(raw))return true;
- const padded=/^\d$/.test(id)?`0${id}`:id;
+ const padded=/^\d[LCR]?$/.test(id)?`0${id}`:id;
  const ids=[id,padded].filter((v,i,a)=>a.indexOf(v)===i).map(v=>v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"));
  const token=ids.join("|");
  return new RegExp(`\\b(?:RWY|RUNWAY)\\s+(?:${token})(?=\\b|/|\\s)`).test(raw) ||
-        new RegExp(`\\b(?:RWY|RUNWAY)\\s+[0-9]{1,2}[LCR]?/(?:${token})\\b`).test(raw);
+        new RegExp(`\\b(?:RWY|RUNWAY)\\s+[0-9]{1,2}[LCR]?\\s*/\\s*(?:${token})\\b`).test(raw);
 }
 function notamOperationalBody(raw){
  let body=String(raw||"").toUpperCase().replace(/\s+/g," ").trim();
+ if(/\bNOTAM[NRC]?\b/.test(body)&&/\bE\)\s*/.test(body))body=body.split(/\bE\)\s*/,2)[1];
  // Strip standard domestic NOTAM prefix, e.g. !BPT 11/004 BPT ...
  body=body.replace(/^!?[A-Z0-9]{3,4}\s+\d{2}\/\d{3,4}\s+/,"");
  // Most domestic NOTAMs repeat the location after the number.
@@ -8518,13 +8595,15 @@ function runwayIdsFromSubject(subject){
 function explicitSelectedRunwayClosure(raw,runwayId){
  const id=normRunwayId(runwayId);if(!id)return false;
  const body=notamOperationalBody(raw);
- if(/^(?:AD|AERODROME|AIRPORT|ALL\s+(?:RWYS?|RUNWAYS?)|(?:RWYS?|RUNWAYS?)\s+ALL)\s+(?:CLSD|CLOSED)\b/.test(body))return true;
+ if(/[.;]\s+(?=(?:RWY|RUNWAY|AD|AIRPORT)\s+)/.test(body))
+   return body.split(/[.;]\s+(?=(?:RWY|RUNWAY|AD|AIRPORT)\s+)/).some(part=>explicitSelectedRunwayClosure(part,id));
+ if(/^(?:AD(?: AP)?|AERODROME|AIRPORT|ALL\s+(?:RWYS?|RUNWAYS?)|(?:RWYS?|RUNWAYS?)\s+ALL)\s+(?:CLSD|CLOSED)\b/.test(body))return true;
  // Critical safety rule: only the facility that is the SUBJECT of the NOTAM may be closed.
  // Example that must NOT close RWY 12/30:
  //   TWY E BTN TWY D AND RWY 12/30 CLSD
  // The closed subject there is TWY E, not the runway.
  if(!/^(?:RWY|RUNWAY)\s+/.test(body))return false;
- const clsd=body.search(/\bCLSD\b/);if(clsd<0)return false;
+ const clsd=body.search(/\b(?:CLSD|CLOSED)\b/);if(clsd<0)return false;
  const subject=body.slice(0,clsd);
  return runwayIdsFromSubject(subject).includes(id);
 }

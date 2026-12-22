@@ -116,3 +116,8 @@
 }
 @media(max-width:420px){.mission-review-nav .mission-review-progress{font-size:12px;max-width:58px}}
 @media print{.mission-review-nav{display:none!important}}
+
+.crew-sync-line:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font:650 14px/1.35 system-ui,sans-serif;color:#bed5e9;margin:8px 0}
+.crew-sync-line.warn{color:#ffd682!important}.crew-sync-line.bad{color:#ffacae!important}
+.crew-sync-line button{min-height:44px;width:auto!important;padding:8px 14px!important}
+.mission-review-progress[data-unsynced]{color:#ffd682}
