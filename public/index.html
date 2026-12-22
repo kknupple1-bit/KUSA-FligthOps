@@ -4233,6 +4233,7 @@ function renderF900BTakeoff(out){
  else if(out.margin<0){status="NO-GO • BFL EXCEEDS RUNWAY";tone="bad"}
  else if(!Number.isFinite(out.second_segment_gross_gradient_pct))status="FIELD PASS • CLIMB VALUE NOT PUBLISHED";
  else{status="FIELD PASS • CLIMB VALUE DISPLAYED";tone="ok"}
+ if(departureNotams?.runway_state==="CLOSED"){status="NO-GO • SELECTED RUNWAY CLOSED";tone="bad";}
  f9Status("f9ToStatus",status,tone);
  f9Put("f9ToSource",`Falcon 900B QRH1 Rev02 + DTM9823 §3A • ${out.filters.flaps_deg}° F+S • A/I ${out.filters.anti_ice} • ${out.filters.surface} • ${out.pa_basis}${out.pa_lookup!==out.pa?` (${Math.round(out.pa)}→${Math.round(out.pa_lookup)} ft)`:""} • wind ${out.wind>=0?"+":""}${out.wind.toFixed(1)} kt • slope ${out.slope>=0?"+":""}${out.slope.toFixed(2)}% • ${out.solver_status}`);
 }
@@ -4305,6 +4306,7 @@ function renderF900BLanding(prefix,out,factor,structuralGate=true){
  else if(margin<0){status="NO-GO • REQUIRED DISTANCE EXCEEDS RUNWAY";tone="bad"}
  else if(!climbReady){status="FIELD PASS • CLIMB VALUE NOT PUBLISHED AT SELECTED POINT";tone="ok"}
  else{status="FIELD PASS • CLIMB VALUES DISPLAYED";tone="ok"}
+ if((prefix==="f9Emer"?departureNotams:currentNotams)?.runway_state==="CLOSED"){status="NO-GO • SELECTED RUNWAY CLOSED";tone="bad";}
  f9Status(prefix+"Status",status,tone);
  return{required,margin,status};
 }
@@ -7003,11 +7005,12 @@ function updateToldCard(){
  $("opLandingWind").textContent=lr?`HW ${esc(lw.headwind_kt)} • TW ${esc(lw.tailwind_kt)} • XW ${esc(lw.crosswind_kt)} kt`:"—";
  $("opLandingNotam").textContent=currentNotams.status==="CHECKED"?"CHECKED":(currentNotams.status==="UNAVAILABLE"?"MANUAL VERIFY":"NOT CHECKED");
  $("opLandingRunwayState").textContent=landAssess.state||"—";
- const lts=textOf("landStatus");
- const landingStop=/NO[- ]GO|EVALUATION ERROR|CONFLICT|CLOSED|EXCEEDS/.test(lts)||landAssess.state==="CLOSED";
+ const landingClosed=landAssess.state==="CLOSED"||currentNotams.runway_state==="CLOSED";
+ const landingMessage=landingClosed?"NO-GO • SELECTED RUNWAY CLOSED":textOf("landStatus");
+ const landingStop=/NO[- ]GO|EVALUATION ERROR|CONFLICT|CLOSED|EXCEEDS/.test(landingMessage);
  const landingReview=currentNotams.status!=="CHECKED"||!missionNotamAssessmentSatisfied("dest");
- const landingOk=!landingStop&&!landingReview&&!/PENDING|LOCKED|NOTAM VERIFY|PARTIAL|REQUIRED|UNAVAILABLE/.test(lts)&&/^(?:GO|PASS)\b/.test(lts);
- $("opLandingStatus").textContent=landingStop?lts:landingReview&&!/NOTAM/.test(lts)?lts+" • NOTAM REVIEW":lts;
+ const landingOk=!landingStop&&!landingReview&&!/PENDING|LOCKED|NOTAM VERIFY|PARTIAL|REQUIRED|UNAVAILABLE/.test(landingMessage)&&/^(?:GO|PASS)\b/.test(landingMessage);
+ $("opLandingStatus").textContent=landingStop?landingMessage:landingReview&&/^(?:GO|PASS)\b/.test(landingMessage)?"LANDING • NOTAM REVIEW REQUIRED":landingMessage;
  $("opLandingStatus").className="told-op-status "+(landingStop?"bad":landingOk?"ok":"warn");
 
  updateTakeoffComparison();
@@ -7035,6 +7038,7 @@ function updateToldCard(){
  const separatelyListed=ts.startsWith("PENDING • ")&&ts.slice(10).split(" • ").every(x=>["DEPARTURE NOTAM REVIEW","N1 DAY-OF-FLIGHT VERIFICATION PENDING","OBSTACLE NOTAM REVIEW REQUIRED"].includes(x));
  if((ts.includes("PENDING")||ts.includes("LOCKED"))&&!n1Only&&!separatelyListed)issues.push({label:`TAKEOFF EVALUATION: ${ts}`,target:"missionPilotReviewPanel",focus:"missionTakeoffEvaluateBtn"});
 
+ const lts=landingMessage;
  const takeoffStop=/NO[- ]GO|EVALUATION ERROR|CONFLICT|EXCEEDS|CLOSED/.test(ts);
  if(takeoffStop&&!(/CLOSED/.test(ts)&&depReviewIssue?.severity==="bad")&&!(/OBSTACLE/.test(ts)&&obsEff.state==="CONFLICT"))
    issues.push({label:"TAKEOFF • "+ts,severity:"bad",target:"missionPilotReviewPanel",focus:"missionTakeoffEvaluateBtn"});
@@ -8499,7 +8503,9 @@ function notamOperationalBody(raw){
  // Strip standard domestic NOTAM prefix, e.g. !BPT 11/004 BPT ...
  body=body.replace(/^!?[A-Z0-9]{3,4}\s+\d{2}\/\d{3,4}\s+/,"");
  // Most domestic NOTAMs repeat the location after the number.
- body=body.replace(/^[A-Z0-9]{3,4}\s+/,"");
+ // Keep bare facility subjects intact. A location can be present without a serial.
+ if(!/^(?:RWY|TWY|AD|NAV|IAP|SID|STAR|SVC|OBST|RAMP|APN|ALL)\s+/.test(body))
+  body=body.replace(/^!?[A-Z0-9]{3,4}\s+/,"");
  return body.trim();
 }
 function runwayIdsFromSubject(subject){
@@ -8578,7 +8584,7 @@ function effectiveLandingRunwayAssessment(){
    if(Number.isFinite(parsed.usable))usable=parsed.usable;
    source=currentNotams.source||"NOTAM";
  }
- if(manualStatus){state=manualStatus;source="MANUAL OVERRIDE";}
+ if(manualStatus&&state!=="CLOSED"){state=manualStatus;source="MANUAL OVERRIDE";}
  if(Number.isFinite(manualLen)&&manualLen>0){usable=manualLen;source=manualStatus?source:"MANUAL LENGTH";}
  return{runway,published,usable:runway?usable:null,state:runway?state:"UNKNOWN",source,parsed};
 }
