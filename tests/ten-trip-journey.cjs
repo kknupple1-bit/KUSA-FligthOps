@@ -41,7 +41,7 @@ const root=path.resolve(__dirname,'..');
     metar:{raw:icao+' 151200Z 00000KT 10SM CLR 15/10 A2992',obs_time:obsTime,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
     runways:[{runway_id:'12/30',length_ft:10000,width_ft:150,heading:120,le_ident:'12',he_ident:'30',le_heading_degT:120,he_heading_degT:300,surface:'ASPH',wind_components:{headwind_kt:0,tailwind_kt:0,crosswind_kt:0}}]});
    function notices(icao){
-    if(i===5&&icao===dest)return [{raw:'!'+icao+' AD AP CLSD'},{raw:'!'+icao+' RWY 12/30 CLSD'}];
+    if(i===5&&icao===dest)return [{raw:'!BPT 12/001 BPT RWY 12/30 CLSD 2612200000-2612242359'}];
     if(i===10&&icao===dep)return Array.from({length:62},(_,k)=>{
       const raw='!BPT OBST TOWER LGT U/S SYNTHETIC '+k+' '+('TEST '.repeat(25));
       return {raw,text:raw,nmsId:'test-'+k,notamNumber:String(k),series:null,classification:null,accountId:null,location:dep,icaoLocation:dep,effectiveStartDate:null,effectiveEndDate:null,issued:null,lastUpdated:null,schedule:null,featureType:null};
@@ -136,6 +136,7 @@ const root=path.resolve(__dirname,'..');
     await review('dep');
     if(i===5){
      step='closure';result.landing=await p.locator('#opLandingStatus').innerText();
+     result.parse=await p.evaluate(()=>currentNotams.runway_state);if(result.parse!=='CLOSED'||!result.landing.includes('NO-GO'))issue('closure not shown as NO-GO');
      if(!await p.locator('#opLandingStatus').evaluate(e=>e.classList.contains('bad')))issue('closed runway missing red status');
      if(!await p.locator(overall+' button.bad').count())issue('closure absent from stop list');
     }else if(i!==10)await review('dest');
@@ -165,7 +166,7 @@ const root=path.resolve(__dirname,'..');
    }catch(e){result.error=step+' '+e.message.slice(0,240);}
    finally{result.posts=posts;for(const c of contexts)await c.close();console.log('TRIP '+JSON.stringify(result));}
   }
-  for(let i=0;i<cases.length;i++)await run(cases[i],i+1);
+  for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map((c,k)=>run(c,i+k+1)));
   console.log('TRIP TOTALS '+JSON.stringify({finished:results.filter(r=>r.finished).length,clean:results.filter(r=>!r.problems.length&&r.finished).length}));
   if(process.env.FLIGHTOPS_TRIP_DIAGNOSTIC!=='1')assert.deepEqual(results.filter(r=>r.error||r.problems.length),[]);
  }finally{
