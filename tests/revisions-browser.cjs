@@ -138,6 +138,11 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(()=>refreshDepartureNotams(true));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'acknowledgment cannot clear runway closure');
   assert.equal(await page.evaluate(()=>effectiveDepartureRunwayAssessment().state),'CLOSED');
+  await page.evaluate(()=>{recalculate();updateToldCard();});
+  for(const id of ['opTakeoffStatus','opEmerStatus']){
+   assert.match(await page.locator('#'+id).textContent(),/NO-GO.*CLOSED/);
+   assert.equal(await page.locator('#'+id).evaluate(e=>e.classList.contains('bad')),true);
+  }
   await page.evaluate(()=>openMissionGateReview('f50','dep'));
   assert.equal(await page.locator('#takeoffRunwayGate').innerText(),'NO-GO');
   assert.match(await page.locator('#f50Review_dep [data-notam-review-note="dep"]').innerText(),/Review recorded.*remains blocking/);
@@ -306,6 +311,14 @@ const root=path.resolve(__dirname,'..');
   // Complete weather first, then retrieve the current notice set before review.
   await page.waitForLoadState('networkidle');
   await page.evaluate(async()=>{await refreshDepartureNotams(true);await refreshNotams();});
+  const beforeNext=signoffPosts;
+  await page.evaluate(()=>showPlatformView('told'));
+  await page.locator('#toldOverall button').filter({hasText:'DEPARTURE RUNWAY NOTAM REVIEW REQUIRED'}).tap({timeout:7000});
+  await page.waitForFunction(()=>document.activeElement?.id==='f50Decision_dep',null,{timeout:5000});
+  await page.locator('#opsView .mission-review-next').tap({timeout:5000});
+  await page.waitForFunction(()=>document.activeElement?.id==='f50Decision_dest',null,{timeout:5000});
+  assert.equal(signoffPosts,beforeNext,'moving between pending reviews cannot sign for the pilot');
+  await page.locator('#opsView .mission-told-float').tap({timeout:5000});
   for(const which of ['dest','dep']){
    const before=signoffPosts;
    await page.evaluate(()=>showPlatformView('told'));

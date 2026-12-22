@@ -9,11 +9,14 @@ const root=path.resolve(__dirname,'..');
 test('historical configured defaults reset per aircraft and legacy blanks preserve overrides',()=>{
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{value:999,defaultValue:''});return elements.get(id);};
  const c=vm.createContext({$,console});
- vm.runInContext(fn('configuredMissionNumber')+fn('resetConfiguredMissionDefaults'),c);
+ vm.runInContext(fn('configuredMissionNumber')+fn('f9PassengerSeatIds')+fn('resetConfiguredMissionDefaults'),c);
  c.run=code=>vm.runInContext(code,c);
  c.run('resetConfiguredMissionDefaults("N33AP")');
  assert.equal($('captWt').value,190);assert.equal($('foWt').value,190);assert.equal($('taxiFuel').value,200);
+ $('f9mDepManualWxVerified').checked=true;
  c.run('resetConfiguredMissionDefaults("F900B")');
+ assert.equal($('f9mDepManualWxVerified').checked,false);
+ for(const id of ['f9wb_pax12','f9wb_bagrear','f9wb_bagdocs','f9mTotalBag'])assert.equal($(id).value,0);
  for(const id of ['f9mCaptainWt','f9mFOWt','f9wb_pilot','f9wb_copilot'])assert.equal($(id).value,170);
  for(const id of ['f9mTaxiFuel','f9wbTaxi'])assert.equal($(id).value,200);
  for(const input of [null,undefined,'',' ',NaN,-1])assert.equal(c.run(`configuredMissionNumber(${input===undefined?'undefined':JSON.stringify(input)},190)`),190);
@@ -244,4 +247,38 @@ test('effective manual wind, runway and manual performance remain controlling wh
  assert.notEqual(planKey({state}),planKey({state:refresh}));
  refresh.offline_mission_package.data.departure.metar.wind_kt=8;
  refresh.performance_mode=state.performance_mode='MANUAL';assert.notEqual(planKey({state}),planKey({state:refresh}));
+});
+
+test('runway subjects include padded suffixes, spaced pairs and ICAO E field, without closing a crossing runway',()=>{
+ const c=vm.createContext({});
+ for(const name of ['normRunwayId','selectedRunwayMention','notamOperationalBody','runwayIdsFromSubject','explicitSelectedRunwayClosure','explicitSelectedRunwayRestriction','parseRunwayClosureFromNotams'])vm.runInContext(fn(name),c);
+ for(const [raw,id,status] of [
+  ['!BPT 12/001 BPT RWY 09L/27R CLSD','9L','CLOSED'],['RWY 12 / 30 CLSD','30','CLOSED'],
+  ['!KBPT RWY 12/30 CLSD','12','CLOSED'],['RWY 12/30 CLOSED','12','CLOSED'],
+  ['TWY Z CLSD. RWY 12/30 CLSD','12','CLOSED'],['!KBPT AD AP CLSD','12','CLOSED'],
+  ['A1111/26 NOTAMN Q) SOME DATA E) RWY 12/30 CLSD','12','CLOSED'],
+  ['RWY 09L/27R LDA 4500FT','09L','RESTRICTED'],
+  ['TWY E BTN TWY D AND RWY 12/30 CLSD','30','OPEN'],['RWY 09L/27R CLSD','9R','OPEN']
+ ])assert.equal(c.parseRunwayClosureFromNotams([{raw}],id).state,status,raw);
+});
+test('F50 recalculation cannot mask even a fractional BFL overrun',()=>{
+ const d=require('./helpers/f50-gate-harness.cjs').device({});
+ const original=d.ctx.autoTO;
+ d.ctx.autoTO=()=>({...original(),bfl:7002.1});
+ d.run('syncTakeoffSection()');
+ assert.match(d.$('toStatus').textContent,/NO-GO.*BFL/);
+ assert.equal(d.$('toStatus').className,'bad');
+});
+test('900B distance alone cannot turn a takeoff no-go or locked landing into a pass',()=>{
+ const elements={};const $=id=>elements[id]??={textContent:'FIELD PASS • CLIMB VALUE DISPLAYED'};
+ const c=vm.createContext({$,selectedRunwayObj:()=>({length_ft:8000}),departureNotams:{runway_state:'OPEN'},currentNotams:{runway_state:'OPEN'},f9DistanceFromText:()=>5000,
+  f9Put(){},f9Fmt:()=>'',formatVspeed:()=>'',f9Status:(id,value)=>{$(id).textContent=value;}});
+ vm.runInContext(fn('f9RunwayPerformanceGate')+fn('renderF900BLanding'),c);
+ assert.equal(c.f9RunwayPerformanceGate().ok,true);
+ $('f9ToStatus').textContent='NO-GO • BFL EXCEEDS RUNWAY';
+ assert.equal(c.f9RunwayPerformanceGate().toOK,false);
+ $('f9ToStatus').textContent='FIELD PASS';
+ const result=c.renderF900BLanding('f9Ldg',{source_locked:true,weight:32000,runway:8000,vref_kt:115,landing_distance_ft:2200},1);
+ assert.match(result.status,/SOURCE LOCKED/);
+ assert.equal(c.f9RunwayPerformanceGate().ldgOK,false);
 });
