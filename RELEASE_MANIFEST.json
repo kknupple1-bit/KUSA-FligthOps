@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
   "build": "5.26.48",
-  "release": "5.26.48-reviews-and-crew.6",
+  "release": "5.26.48-reviews-and-crew.7",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -387,8 +387,8 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 749194,
-      "sha256": "3cc089529be622b7864ee6f0fada9859368166b24c42574c9ec99125fbcc90a6"
+      "size_bytes": 749592,
+      "sha256": "42b59aa7a1bca60814204c322ecbd16327fd24d98ff9fbcfba29f9bc00ef4453"
     },
     {
       "path": "public/invite.html",

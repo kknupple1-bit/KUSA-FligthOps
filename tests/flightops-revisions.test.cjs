@@ -318,3 +318,20 @@ test('a server-confirmed review and exhausted local storage must not be describe
  assert.equal(c.window.currentMissionMeta.reviewCacheFull,true);
  assert.match(c.reviewSaveError('network unavailable','Review'),/^Review not recorded/);
 });
+
+test('900B TOLD directs negative margins to visible runway selectors and identifies a stale weather station',()=>{
+ const elements={},$=id=>elements[id]??={textContent:'PASS'};
+ const report={departure:{age:10},destination:{age:100}};
+ const c=vm.createContext({$,textOf:id=>$(id).textContent,missionData:report,weatherMissingFields:()=>[],f9MetarAgeMinutes:p=>p.age,
+   f9RunwayPerformanceGate:()=>({toOK:false,ldgOK:false,retOK:true}),renderToldAttentionIssues:items=>{c.items=items;}});
+ vm.runInContext(fn('renderF9ToldAttentionIssues'),c);
+ $('f9GateRunwayPerf').textContent='CHECK';$('f9GateWx').textContent='CHECK';
+ $('f9ToStatus').textContent='NO-GO • BFL EXCEEDS RUNWAY';
+ $('f9LdgStatus').textContent='NO-GO • REQUIRED DISTANCE EXCEEDS RUNWAY';
+ c.renderF9ToldAttentionIssues();
+ assert.deepEqual(Array.from(c.items.filter(x=>x.severity==='bad'),x=>x.focus),['f9mDepRunway','f9mDestRunway']);
+ assert.deepEqual(Array.from(c.items.filter(x=>x.weatherStation),x=>x.weatherStation),['dest']);
+ $('f9GateFOB').textContent='CHECK';$('f9mFOB').value='3000';$('f9mMissionFuel').value='3000';$('f9mTaxiFuel').value='200';
+ c.renderF9ToldAttentionIssues();
+ assert.equal(c.items[0].focus,'f9mMissionFuel');assert.equal(c.items[0].severity,'bad');
+});

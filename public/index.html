@@ -4972,14 +4972,23 @@ function renderF9ToldAttentionIssues(){
  const box=$("f9ToldOverall");if(!box)return;
  const issues=[];
  const gate=(id)=>String(textOf(id)||"").toUpperCase();
- if(gate("f9GateFOB")!=="PASS")issues.push({label:"FOB / FUEL VERIFICATION REQUIRED",target:"f9MissionSetupSection",focus:"f9mFOBVerified"});
+ if(gate("f9GateFOB")!=="PASS"){
+  const fob=Number($("f9mFOB").value),burn=Number($("f9mMissionFuel").value),taxi=Number($("f9mTaxiFuel").value);
+  if(fob>0&&burn>=0&&taxi>=0&&burn+taxi>fob)issues.push({label:"TRIP AND TAXI BURN EXCEED FOB",target:"f9MissionSetupSection",focus:"f9mMissionFuel",severity:"bad"});
+  else issues.push({label:"FOB / FUEL VERIFICATION REQUIRED",target:"f9MissionSetupSection",focus:fob>0?"f9mFOBVerified":"f9mFOB"});
+ }
  if(gate("f9GateWB")!=="PASS"){
   const seating=gate("f9GateWBNote").includes("PASSENGER");
   issues.push({label:seating?"PASSENGER SEATING CHECK REQUIRED":"W&B / CG REVIEW REQUIRED",target:"f9mWBCard",focus:seating?"f9SeatCheck":"f9CalcWBStatus",severity:seating?"warn":"bad"});
  }
 
  if(gate("f9GateWx")!=="PASS"){
-  const stations=typeof weatherMissingFields==="function"?["dep","dest"].filter(s=>weatherMissingFields(s).length):[];
+  const stations=typeof weatherMissingFields==="function"?["dep","dest"].filter(s=>{
+   if(weatherMissingFields(s).length)return true;
+   const point=s==="dep"?missionData?.departure:missionData?.destination;
+   if(point?.metar?.manual)return !f9ManualReportActive(s,point);
+   const age=f9MetarAgeMinutes(point);return !Number.isFinite(age)||age>90;
+  }):[];
   if(!stations.length)issues.push({label:"WEATHER REVIEW REQUIRED",target:"f9mOperationalDataCard",focus:"f9ManualWxTarget"});
   for(const station of stations)issues.push({label:(station==="dep"?"DEPARTURE":"DESTINATION")+" WEATHER REQUIRED",target:"f9mOperationalDataCard",focus:"f9ManualWxOAT",weatherStation:station});
  }
@@ -5000,13 +5009,13 @@ function renderF9ToldAttentionIssues(){
   else if(open){
    const overrun=/EXCEEDS|NO-GO|OVER MAX/.test(status)||/MARGIN -/.test(gate("f9GateRunwayPerfNote").split(" • ").find(x=>x.startsWith(name.split(" ")[0]))||"");
    const detail=/^FIELD PASS/.test(status)||!status||status==="—"?"CHECK AVAILABLE RUNWAY AND REQUIRED DISTANCE":status;
-   item={label:name+" • "+detail,target:field==="f9mReturnBurn"?"f9MissionSetupSection":"f9CanonicalPerformanceCard",focus:field,severity:overrun?"bad":"warn"};
+   item={label:name+" • "+detail,target:"f9MissionSetupSection",focus:field,severity:overrun?"bad":"warn"};
    issues.push(item);
   }
   if(typeof setToldActionableStatus==="function")setToldActionableStatus($(id),item?.target,item?.focus,"F900B");
  };
- statusAction("f9ToStatus",perfCheck&&!rp.toOK,"TAKEOFF",depIssue,/RUNWAY|BFL/.test(gate("f9ToStatus"))?"f9mToRunway":"f9mToConfig");
- statusAction("f9LdgStatus",perfCheck&&!rp.ldgOK,"DEST LANDING",destIssue,/LOCKED/.test(gate("f9LdgStatus"))?"f9mLdgMode":"f9mLdgRunway");
+ statusAction("f9ToStatus",perfCheck&&!rp.toOK,"TAKEOFF",depIssue,"f9mDepRunway");
+ statusAction("f9LdgStatus",perfCheck&&!rp.ldgOK,"DEST LANDING",destIssue,"f9mDestRunway");
  statusAction("f9EmerStatus",returnCheck||perfCheck&&!rp.retOK,"RETURN LANDING",depIssue,"f9mReturnBurn");
  if(gate("f9GateLocalData")!=="PASS")issues.push({label:"AIRCRAFT DATA VERIFICATION REQUIRED",target:"f9mSpeedCard",focus:null});
  renderToldAttentionIssues(issues,"F900B");
