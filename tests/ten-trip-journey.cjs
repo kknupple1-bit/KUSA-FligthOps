@@ -14,7 +14,6 @@ const root=path.resolve(__dirname,'..');
   let ready=false;for(let i=0;i<100;i++){try{ready=(await fetch(base+'/api/health')).ok;}catch{}if(ready)break;await delay(100);}assert(ready);
   const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0].split('=');
-  browser=await webkit.launch({headless:true});
   // All destinations, weather, runways, notices and accounts below are test fixtures.
   // Interact with actual form controls. In-page evaluation only reads diagnostics.
   const cases=[
@@ -67,14 +66,14 @@ const root=path.resolve(__dirname,'..');
      }
      return route.continue();
     });
-    const p=await context.newPage();p.setDefaultTimeout(6000);
+    const p=await context.newPage();p.setDefaultTimeout(6000);p.setDefaultNavigationTimeout(20000);
     p.on('dialog',async d=>{issue('dialog '+d.message().slice(0,100));await d.dismiss();});
     p.on('pageerror',e=>issue('runtime '+e.message.slice(0,100)));
     p.on('response',r=>{if(r.url().endsWith('/signoffs'))posts.push(r.status());});
     await p.goto(base);await p.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
     return p;
    }
-   const stable=async p=>{await p.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));await p.waitForTimeout(950);await p.waitForLoadState('networkidle');};
+   const stable=async p=>{await p.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));await p.waitForTimeout(950);await p.waitForLoadState('networkidle',{timeout:20000});};
    const state=p=>p.evaluate(()=>({dep:missionNotamReviewed('dep'),dest:missionNotamReviewed('dest'),obs:individualObstacleDisposition(),rwy:selectedRunwayObj('dep')?.runway_id,
     fuel:document.querySelector(window.currentMissionMeta.aircraft==='F900B'?'#f9mFOBVerified':'#fobVerified').checked,sync:findLocalMissionRecord(window.currentMissionMeta.id)?.server_sync_state}));
    const inView=loc=>loc.evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.width>0&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));});
@@ -83,7 +82,7 @@ const root=path.resolve(__dirname,'..');
    const resume=async p=>{
     await p.locator('#archiveTabBtn').tap();
     const b=p.locator('.archive-item').filter({hasText:dep+' → '+dest}).getByRole('button',{name:'Resume Draft'}).first();
-    await b.waitFor();await p.waitForLoadState('networkidle');await b.tap();await p.locator(mission).waitFor();await stable(p);
+    await b.waitFor();await p.waitForLoadState('networkidle',{timeout:20000});await b.tap();await p.locator(mission).waitFor();await stable(p);
    };
    try{
     const p=await device(width);
@@ -199,7 +198,13 @@ const root=path.resolve(__dirname,'..');
    }catch(e){result.error=step+' '+e.message.slice(0,240);}
    finally{result.posts=posts;for(const c of contexts)await c.close();console.log('TRIP '+JSON.stringify(result));}
   }
-  for(let i=0;i<cases.length;i+=2)await Promise.all(cases.slice(i,i+2).map((c,k)=>run(c,i+k+1)));
+  // Isolate each pair. A hung WebKit network process must not invalidate
+  // unrelated later trips. All ten results remain mandatory.
+  for(let i=0;i<cases.length;i+=2){
+   browser=await webkit.launch({headless:true});
+   await Promise.all(cases.slice(i,i+2).map((c,k)=>run(c,i+k+1)));
+   await browser.close();browser=null;
+  }
   console.log('TRIP TOTALS '+JSON.stringify({finished:results.filter(r=>r.finished).length,clean:results.filter(r=>!r.problems.length&&r.finished).length}));
   if(process.env.FLIGHTOPS_TRIP_DIAGNOSTIC!=='1')assert.deepEqual(results.filter(r=>r.error||r.problems.length),[]);
  }finally{
