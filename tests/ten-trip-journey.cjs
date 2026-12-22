@@ -170,7 +170,17 @@ const root=path.resolve(__dirname,'..');
      result.refreshPulls=requests-start;if(result.refreshPulls!==2)issue('refresh pulls '+result.refreshPulls);
     }
     if(i===1||i===6||i===8){await p.reload();await stable(p);}
-    if(i===3||i===9)await resume(p);
+    if(i===3||i===9){
+     result.reopens=[];
+     for(let attempt=1;attempt<=2;attempt++){
+      step='resume '+attempt;await resume(p);
+      const snapshot=await state(p);
+      const pending=await p.evaluate(()=>getMissionSyncQueue().filter(x=>x.local_id===window.currentMissionMeta.id).length);
+      result.reopens.push({...snapshot,pending});
+      if(pending||snapshot.sync!=='synced')issue('upload still pending on resume '+attempt);
+      if(snapshot.rwy!==before.rwy||!snapshot.fuel||!snapshot.dep||!snapshot.dest)issue('review or input changed on resume '+attempt);
+     }
+    }
     if(i===7){await other.locator('#opsTabBtn').tap();await other.waitForTimeout(500);await back(other);await other.waitForTimeout(2400);result.other=await state(other);if(!result.other.dep||!result.other.dest)issue('second device stale');}
     const after=result.after=await state(p);
     if(i===4){

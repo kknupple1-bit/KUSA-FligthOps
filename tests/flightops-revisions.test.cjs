@@ -335,3 +335,13 @@ test('900B TOLD directs negative margins to visible runway selectors and identif
  c.renderF9ToldAttentionIssues();
  assert.equal(c.items[0].focus,'f9mMissionFuel');assert.equal(c.items[0].severity,'bad');
 });
+
+test('resume replaces the pending partial save with a final snapshot and promptly syncs only when online',()=>{
+ for(const onLine of [true,false]){
+  const calls=[];
+  const c=vm.createContext({navigator:{onLine},draftSaveTimer:42,clearTimeout:id=>calls.push(id),saveCurrentDraft:()=>calls.push('saved'),flushMissionSyncQueue:()=>calls.push('flush')});
+  vm.runInContext(fn('saveResumedDraft'),c);c.saveResumedDraft();
+  assert.deepEqual(calls,onLine?[42,'saved','flush']:[42,'saved']);
+  assert.equal(c.draftSaveTimer,null);
+ }
+});

@@ -5915,7 +5915,7 @@ async function restoreF900BFlightPlan(record,opts={}){
  await f9LoadOperationalData(true,state);
  window.__offlineMissionRestorePackage=null;
  if(window.currentMissionMeta?.id!==newId)return;
- saveCurrentDraft();
+ saveResumedDraft();
  updateOfflineReadiness();
 }
 function draftRecord(){
@@ -5926,6 +5926,14 @@ function draftRecord(){
  state.fob_verified=!!$("fobVerified")?.checked;
  state.low_fuel_confirmed=!!$("lowFuelConfirm")?.checked;
  return {id:window.currentMissionMeta.id,trip_number:currentTripNumber(),trip_date:currentTripDate(),leg_number:window.currentMissionMeta.leg_number||1,aircraft:window.currentMissionMeta.aircraft||"N33AP",note:window.currentMissionMeta.note||state.note||"",started_at:window.currentMissionMeta.started_at||new Date().toISOString(),updated_at:new Date().toISOString(),dep:state.dep,dest:state.dest,alt:state.alt,state};
+}
+function saveResumedDraft(){
+ // Lookups scheduled a delayed save while the runway was being restored.
+ // The full snapshot below supersedes that timer. Never cancel the queue
+ // itself or assume an upload succeeded just because this device saved.
+ clearTimeout(draftSaveTimer);draftSaveTimer=null;
+ saveCurrentDraft();
+ if(navigator.onLine)void flushMissionSyncQueue();
 }
 function saveCurrentDraft(){
  if(window.currentMissionMeta){
@@ -6656,7 +6664,7 @@ async function openDraftFlightPlan(i){
  // shared draft is not a new fuel-verification event or another pilot's signoff.
  markDraftFOBReverify();
  window.currentMissionMeta={id:m.id||newMissionId(),trip_number:m.trip_number||allocateTripNumber(m.trip_date||m.state?.trip_date||m.started_at||new Date()),trip_date:m.trip_date||m.state?.trip_date||localISODate(new Date()),leg_number:m.leg_number||1,aircraft:m.aircraft||"N33AP",note:m.note||"",started_at:m.started_at||new Date().toISOString(),completed:false,reopened_from_draft:true,server_mission_id:m.server_mission_id||null,server_revision:m.server_revision||null,server_sync_state:m.server_sync_state||null};syncActiveTripDateInputs();
- updateWeatherSourceBadges();recalculate();updateToldCard();saveCurrentDraft();showPlatformView("ops");
+ updateWeatherSourceBadges();recalculate();updateToldCard();saveResumedDraft();showPlatformView("ops");
 }
 function deleteDraftFlightPlan(i){const m=getMissionDrafts()[i];if(!m)return;if(!confirm(`Delete draft ${m.dep||"—"} → ${m.dest||"—"} for all authorized aircraft users and synced devices?`))return;requestMissionDeletion(m.id)}
 
