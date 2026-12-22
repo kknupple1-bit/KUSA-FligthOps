@@ -84,7 +84,7 @@ function syncMissionNotamGate(id,which){
  });
  document.querySelectorAll?.('[data-notam-review-note="'+which+'"]').forEach(note=>{
   note.className='small '+(error||blocked?'bad':crewReview&&!closed&&!unresolved?'ok':'warn');
-  let message=saving?'Saving your draft and individual review…':error?'Review not recorded: '+error:review?'Review recorded for these mission inputs and notices. '+(crewConflict?'The crew conflict remains blocking.':closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible above. no separate pilot disposition was recorded or required.':blocked?'Recording your review cannot clear this stop.':!checked?'Retrieve current NOTAMs before recording a review.':!context.runway?'Select the controlling runway before recording a review.':previousReviewNotice(kind)+'Review all notices for the selected runway. Other gates remain separate.';
+  let message=saving?'Saving your draft and individual review…':error?reviewSaveError(error,'Review'):review?'Review recorded for these mission inputs and notices. '+(crewConflict?'The crew conflict remains blocking.':closed||unresolved?'The runway closure or unresolved restriction remains blocking.':'Other weather, obstacle, fuel and performance gates still apply.'):automatic?'Current notices were automatically screened as having no selected-runway performance impact. They remain visible above, and no separate pilot disposition was recorded or required.':blocked?'Recording your review cannot clear this stop.':!checked?'Retrieve current NOTAMs before recording a review.':!context.runway?'Select the controlling runway before recording a review.':previousReviewNotice(kind,context)+'Review all notices for the selected runway. Other gates remain separate.';
   if(!review&&crewReview&&!error&&!saving&&!blocked)message=crewConflict?'A crew conflict is recorded. The shared gate remains blocking. Your individual acknowledgment has not been recorded.':'The shared crew review is recorded for these inputs and notices. Your individual acknowledgment has not been recorded; you may add it without reopening the shared gate.';
   const crew=missionCrewReviewNotice(kind,context);if(crew)message+=' '+crew;
   if(note.textContent!==message)note.textContent=message;
@@ -161,9 +161,18 @@ function currentCrewReview(kind,context){
  const own=currentIndividualReview(kind,context);if(own&&!latest.has(own.user_id))latest.set(own.user_id,own);
  const reviews=[...latest.values()];return reviews.find(s=>s.outcome==='conflict')||reviews.at(-1)||null;
 }
-function previousReviewNotice(kind){
+function previousReviewNotice(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id);
- return (record?.server_signoffs||[]).some(s=>s.user_id===cloudSyncUser?.id&&s.kind===kind)?'Previous review remains in history. Mission inputs or notices changed. Complete fuel, weather and runway inputs, then review the current notices again. ':'';
+ const prior=(record?.server_signoffs||[]).filter(s=>s.user_id===cloudSyncUser?.id&&s.kind===kind).at(-1);
+ if(!prior)return '';
+ const priorInput=prior.context||{},current=context||missionNotamContext(kind==='destination_notam'?'dest':'dep');
+ const read=(obj,fields)=>reviewContextKey(Object.fromEntries(fields.map(field=>[field,obj[field]])));
+ const changed=fields=>read(priorInput,fields)!==read(current,fields);
+ const reason=changed(['airport','runway'])?'The airport or selected runway changed.':
+  changed(['items','obstacle_items'])?'The notice list changed.':
+  changed(['runway_state','usable_length_ft'])?'The runway assessment changed.':
+  changed(['inputs','operating_inputs'])?'The flight plan or weather inputs changed.':'The previous review does not cover this revision.';
+ return 'Previous review remains in history. '+reason+' Review the current information again. ';
 }
 function missionCrewReviewNotice(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id),latest=new Map();
@@ -200,7 +209,19 @@ async function recordIndividualSignoff(kind,outcome,context){
  }
  const signed=body.mission.signoffs.filter(s=>s.user_id===cloudSyncUser.id&&s.kind===kind&&s.revision===record.server_revision&&reviewContextKey(s.context)===reviewContextKey(context)).at(-1);
  if(!signed||signed.outcome!==outcome)throw new Error('The server did not confirm this review. Check review history before retrying.');
- updateLocalMissionRecord(record.id,{server_revision:body.mission.revision,server_signoffs:body.mission.signoffs});
+ try{
+  updateLocalMissionRecord(record.id,{server_revision:body.mission.revision,server_signoffs:body.mission.signoffs});
+ }catch(error){
+  if(error?.name!=='QuotaExceededError'&&error?.name!=='NS_ERROR_DOM_QUOTA_REACHED')throw error;
+  // The server returned this pilot's exact signoff. Keep shared status unconfirmed
+  // until a fresh read succeeds, including any other crew member's conflict.
+  if(window.currentMissionMeta?.id===record.id){
+   window.currentMissionMeta.crewCheckFailed=true;
+   window.currentMissionMeta.reviewCacheFull=true;
+   if(typeof displayCrewSync==='function')displayCrewSync();
+  }
+  throw new Error('Saved on the server. This device could not store the updated review history. Free storage and refresh Flight Plans before continuing.');
+ }
  individualMissionReviews.set(individualReviewKey(kind,context),signed);
  return body.mission;
 }
@@ -232,10 +253,13 @@ function refreshMissionReviewDisplays(){
  for(const aircraft of ['f50','f9'])for(const which of ['dep','dest'])syncMissionNotamGate(aircraft+'Canon'+(which==='dep'?'Dep':'Dest')+'Notam',which);
  classifyOperationalGates();
 }
+function reviewSaveError(error,label){
+ return String(error).startsWith('Saved on the server.')?error:label+' not recorded: '+error;
+}
 async function recordMissionPilotReview(){
  const restricted=[departureNotams,currentNotams].some(r=>r.status!=='CHECKED'||r.runway_state==='CLOSED'||r.runway_state==='RESTRICTED');
  try{await recordIndividualSignoff('pilot_review',restricted?'reviewed_restriction':'reviewed_no_conflict',missionPilotContext());alert('Your mission review was recorded for this revision. All operational gates remain in effect.');}
- catch(e){alert('Mission review was not recorded: '+e.message);}
+ catch(e){alert(reviewSaveError(e.message,'Mission review'));}
 }
 function showMissionReviewHistory(){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id);
@@ -266,7 +290,7 @@ function syncObstacleReviewFeedback(){
  const panel=control.closest?.('#pilotObstacleReviewControl');
  if(panel)panel.dataset.state=crewReview?.outcome==='conflict'||review?.outcome==='conflict'||error?'blocked':saving?'saving':review?'recorded':departureNotams.status==='CHECKED'?'pending':'waiting';
  control.disabled=saving;note.className='small '+(error||crewReview?.outcome==='conflict'?'bad':crewReview?'ok':'warn');
- note.textContent=saving?'Saving your draft and obstacle review…':error?'Obstacle review not recorded: '+error:review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
+ note.textContent=saving?'Saving your draft and obstacle review…':error?reviewSaveError(error,'Obstacle review'):review?'Obstacle review recorded: '+(review.outcome==='conflict'?'pilot conflict / do not use runway.':'pilot reviewed / no conflict identified. Other operational gates still apply.') :previousReviewNotice('obstacle_review');
  if(!review&&crewReview&&!saving&&!error)note.textContent=crewReview.outcome==='conflict'?'Crew obstacle conflict is recorded. The shared gate remains blocking.':'The shared crew obstacle review is complete. Your individual acknowledgment has not been recorded.';
  const crew=missionCrewReviewNotice('obstacle_review',context);if(crew)note.append(document.createTextNode(' '+crew));
  appendTripDateReviewAction(note);

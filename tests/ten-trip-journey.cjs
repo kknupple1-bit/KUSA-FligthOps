@@ -111,6 +111,16 @@ const root=path.resolve(__dirname,'..');
     await fuel.check();await p.waitForTimeout(1000);await back(p);
     if(await warning(p,/FOB/).count())issue('FOB warning remains');
     let other;
+    if(i===8){
+     step='next review';
+     const prior=posts.length;
+     await warning(p,/DEPARTURE .*NOTAM/).tap();
+     await p.waitForFunction(()=>document.activeElement?.id==='f9Decision_dep');
+     await p.locator(mission+' .mission-review-next').tap();
+     await p.waitForFunction(()=>document.activeElement?.id==='f9Decision_dest');
+     if(prior!==posts.length)issue('Next recorded a review');
+     await back(p);
+    }
     if(i===7){step='second device';other=await device(390);await resume(other);await back(other);await p.waitForTimeout(1000);}
     async function review(which){
      step=which+' prompt';
@@ -138,7 +148,15 @@ const root=path.resolve(__dirname,'..');
      step='closure';result.landing=await p.locator('#opLandingStatus').innerText();
      result.parse=await p.evaluate(()=>currentNotams.runway_state);if(result.parse!=='CLOSED'||!result.landing.includes('NO-GO'))issue('closure not shown as NO-GO');
      if(!await p.locator('#opLandingStatus').evaluate(e=>e.classList.contains('bad')))issue('closed runway missing red status');
-     if(!await p.locator(overall+' button.bad').count())issue('closure absent from stop list');
+     const stop=p.locator(overall+' button.bad').filter({hasText:'DESTINATION RUNWAY CLOSED'});
+     if(!await stop.count())issue('closure absent from stop list');
+     else{
+      const saved=posts.length;
+      await stop.first().tap();
+      await p.waitForFunction(()=>document.activeElement?.id==='f50Decision_dest');
+      if(posts.length!==saved||(await state(p)).dest)issue('viewing closure changed status');
+      await back(p);
+     }
     }else if(i!==10)await review('dest');
     if(obstacle&&i!==10){
      step='obstacle';await warning(p,/OBSTACLE NOTAM REVIEW REQUIRED/).tap();await p.waitForTimeout(680);
@@ -155,7 +173,12 @@ const root=path.resolve(__dirname,'..');
     if(i===3||i===9)await resume(p);
     if(i===7){await other.locator('#opsTabBtn').tap();await other.waitForTimeout(500);await back(other);await other.waitForTimeout(2400);result.other=await state(other);if(!result.other.dep||!result.other.dest)issue('second device stale');}
     const after=result.after=await state(p);
-    if(i===4&&after.dest)issue('new NOTAM did not reopen destination');
+    if(i===4){
+     if(after.dest)issue('new NOTAM did not reopen destination');
+     await warning(p,/DESTINATION .*NOTAM/).tap();
+     await p.waitForFunction(()=>document.activeElement?.id==='f50Decision_dest');
+     if(!/notice list changed/i.test(await p.locator('#f50Review_dest [data-notam-review-note="dest"]').textContent()))issue('missing reason for new review');
+    }
     if(before.rwy!==after.rwy)issue('runway changed on resume');
     if(!after.fuel)issue('fuel verification lost');
     if(!after.dep)issue('departure review open');

@@ -282,3 +282,39 @@ test('900B distance alone cannot turn a takeoff no-go or locked landing into a p
  assert.match(result.status,/SOURCE LOCKED/);
  assert.equal(c.f9RunwayPerformanceGate().ldgOK,false);
 });
+
+test('900B restore respects actual changes to wind, slope and report while tolerating zero formatting',()=>{
+ const basis=require('../public/review-basis');
+ const fields={f9mDep:{value:'KBPT'},f9mToWind:{value:'0.0'},f9mToSlope:{value:'0.00'}};
+ const point={icao:'KBPT',metar:{wind_kt:5,temp:15}};
+ const state={dep:'KBPT',dep_runway_id:'12',f900b:{takeoff_wind_kt:'0',takeoff_slope_pct:'0.00'},offline_mission_package:{data:{departure:point}}};
+ const variant=structuredClone(state);variant.f900b.takeoff_wind_kt='0.0';
+ assert.equal(basis.contextKey({operating_inputs:state}),basis.contextKey({operating_inputs:variant}));
+ const c=vm.createContext({$:id=>fields[id],missionData:{departure:structuredClone(point)},cleanICAO:x=>x,KUSAReviewBasis:basis,selectedRunwayObj:()=>({runway_id:'12'})});
+ vm.runInContext(fn('f9ResumeRunwayInputs'),c);
+ state.f900b.takeoff_wind_kt='-3';state.f900b.takeoff_slope_pct='1.2';
+ assert.notEqual(basis.contextKey({operating_inputs:state}),basis.contextKey({operating_inputs:variant}));
+ assert.match(c.f9ResumeRunwayInputs(state),/Restored/);
+ assert.equal(fields.f9mToWind.value,'-3');assert.equal(fields.f9mToSlope.value,'1.2');
+ fields.f9mToWind.value='8';c.missionData.departure.metar.wind_kt=8;
+ assert.match(c.f9ResumeRunwayInputs(state),/changed/);
+ assert.equal(fields.f9mToWind.value,'8');
+});
+
+test('a server-confirmed review and exhausted local storage must not be described as a failed signoff',async()=>{
+ const context={mission_id:'local',runway:'12'},record={id:'local',server_mission_id:'m',server_revision:7};
+ const signoff={kind:'departure_notam',user_id:'p',revision:7,outcome:'reviewed_no_conflict',context};
+ const c=vm.createContext({window:{currentMissionMeta:{id:'local'}},navigator:{onLine:true},cloudSyncUser:{id:'p'},ensureCloudSyncUser:async()=>{},
+   syncMissionBeforeReview:async()=>record,missionNotamContext:()=>context,reviewContextKey:JSON.stringify,findLocalMissionRecord:()=>record,
+   fetch:async()=>({ok:true,json:async()=>({mission:{id:'m',revision:7,signoffs:[signoff]}})}),
+   updateLocalMissionRecord(){throw Object.assign(new Error('full'),{name:'QuotaExceededError'});}});
+ const source=fs.readFileSync(path.join(root,'public/mission-review.js'),'utf8');
+ vm.runInContext(source.slice(source.indexOf('async function recordIndividualSignoff('),source.indexOf('async function syncMissionBeforeReview('))+
+   source.slice(source.indexOf('function reviewSaveError('),source.indexOf('async function recordMissionPilotReview(')),c);
+ await assert.rejects(c.recordIndividualSignoff(signoff.kind,signoff.outcome,context),error=>{
+  assert.match(c.reviewSaveError(error.message,'Review'),/^Saved on the server\./);
+  return true;
+ });
+ assert.equal(c.window.currentMissionMeta.reviewCacheFull,true);
+ assert.match(c.reviewSaveError('network unavailable','Review'),/^Review not recorded/);
+});
