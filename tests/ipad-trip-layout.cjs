@@ -5,6 +5,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {webkit} = require('playwright');
 const root = path.resolve(__dirname, '..');
+require('node:child_process').execFileSync(process.execPath,[path.join(__dirname,'ten-trip-journey.cjs')],{stdio:'inherit',env:{...process.env,FLIGHTOPS_TRIP_DIAGNOSTIC:'1'}});
 const source = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 const html = source.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
 const attentionRenderers = source.slice(source.indexOf('function renderToldAttentionIssues('), source.indexOf('function installF50PilotReviewPanel('));
