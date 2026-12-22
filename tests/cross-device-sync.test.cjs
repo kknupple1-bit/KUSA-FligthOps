@@ -300,3 +300,20 @@ test('Flight Plans Refresh and cross-device draft/archive continuity', {timeout:
     fs.rmSync(temp,{recursive:true,force:true});
   }
 });
+
+test('late replies cannot roll back a same-revision crew conflict or reuse validation on another revision',async()=>{
+ const dev=device('http://127.0.0.1','unused');
+ const clear={id:'a',kind:'obstacle_review',outcome:'reviewed_no_conflict',created_at:'2026-12-01T12:00:00Z',revision:4};
+ const conflict={...clear,id:'b',outcome:'conflict',created_at:'2026-12-01T12:00:01Z'};
+ const rec={id:'local',server_mission_id:'server',server_revision:4,server_signoffs:[clear,conflict],server_sync_state:'synced',state:{}};
+ dev.putDraft(rec);
+ dev.run("updateLocalMissionRecord('local',{server_revision:4,server_signoffs:["+JSON.stringify(clear)+"]})");
+ assert.deepEqual(dev.drafts()[0].server_signoffs,[clear,conflict]);
+ dev.configure({override:async url=>new Response(JSON.stringify({missions:url.endsWith('=draft')?[{id:'server',revision:4,status:'draft',payload:{local_mission_id:'local'},signoffs:[clear],created_at:clear.created_at}]:[]}),{status:200})});
+ await dev.run('hydrateCloudDrafts()');
+ assert.deepEqual(dev.drafts()[0].server_signoffs,[clear,conflict]);
+ dev.run("updateLocalMissionRecord('local',{server_revision:3,server_signoffs:[]})");
+ assert.equal(dev.drafts()[0].server_revision,4);
+ dev.run("updateLocalMissionRecord('local',{server_revision:5,server_signoffs:[]})");
+ assert.deepEqual(dev.drafts()[0].server_signoffs,[],'new revision uses only its own server validation');
+});

@@ -240,8 +240,12 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow, mis
     if(row.status==='deleted')return res.status(410).json({ok:false,error:'MISSION_DELETED'});
     if(!expected(req,res,row))return;
     const {kind,outcome,context}=req.body;
-    if(!['pilot_review','departure_notam','destination_notam','obstacle_review'].includes(kind)||!['reviewed_no_conflict','conflict','reviewed_restriction'].includes(outcome)||!context||typeof context!=='object'||Array.isArray(context)||JSON.stringify(context).length>64000)
+    if(!['pilot_review','departure_notam','destination_notam','obstacle_review'].includes(kind)||!['reviewed_no_conflict','conflict','reviewed_restriction'].includes(outcome)||!context||typeof context!=='object'||Array.isArray(context))
       return res.status(400).json({ok:false,error:'INVALID_SIGNOFF'});
+    // A full notice list and the obstacle subset can exceed 64k even on a
+    // routine flight. Keep the submitted evidence intact, within the 1 MB parser limit.
+    if(Buffer.byteLength(JSON.stringify(context),'utf8')>384*1024)
+      return res.status(413).json({ok:false,error:'REVIEW_TOO_LARGE'});
     // Signer, timestamp and revision come from authenticated server state.
     const trustedContext={...context,_plan_basis:reviewBasis(JSON.parse(row.payload_json))};
     db.prepare('INSERT INTO mission_signoffs VALUES(?,?,?,?,?,?,?,?)').run(id('sig'),row.id,row.revision,req.flightopsSession.user_id,kind,outcome,JSON.stringify(trustedContext),isoNow());
