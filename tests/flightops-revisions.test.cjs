@@ -232,3 +232,16 @@ test('shared fuel checks restore recorded crew state only for matching saved inp
  c.state={trip_date:'2026-12-06',f900b:{fob_lb:15000,fob_verified:true}};$('f9mFOB').value='15000';run(true);assert($('f9mFOBVerified').checked);
  c.state.f900b.fob_verified=false;run(true);assert(!$('f9mFOBVerified').checked,'an unchecked source never turns into a verification');
 });
+
+test('effective manual wind, runway and manual performance remain controlling while display-only values do not',()=>{
+ const {planKey,contextKey}=require('../public/review-basis');
+ const state={aircraft:'N33AP',performance_mode:'LIVE',what_if:{oat:10},manual_weather:{dep:{mode:'MANUAL',applied:true}},offline_mission_package:{data:{departure:{metar:{manual:true,wind_kt:8},runways:[{runway_id:'12',length_ft:7000,wind_components:{headwind_kt:10}}]}}}};
+ const refresh=structuredClone(state);refresh.what_if.oat=15;refresh.offline_mission_package.data.departure.runways[0].wind_components.headwind_kt=3;
+ assert.equal(planKey({state}),planKey({state:refresh}));
+ const key=fuel=>contextKey({operating_inputs:state,inputs:{fuel}});
+ assert.equal(key('09000'),key('9000'));assert.notEqual(key(''),key('0'));assert.notEqual(key('9000'),key('9001'));
+ refresh.offline_mission_package.data.departure.metar.wind_kt=9;
+ assert.notEqual(planKey({state}),planKey({state:refresh}));
+ refresh.offline_mission_package.data.departure.metar.wind_kt=8;
+ refresh.performance_mode=state.performance_mode='MANUAL';assert.notEqual(planKey({state}),planKey({state:refresh}));
+});

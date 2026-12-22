@@ -77,6 +77,9 @@ const root=path.resolve(__dirname,'..');
    await page.evaluate(id=>{tripDateEditPending(id);},id);
    assert.equal(await page.evaluate(()=>pendingTripDateChange()),false,'unchanged native date events do not block reviews');
   }
+  // Merely visiting passenger count must not move manually assigned seats.
+  await page.evaluate(()=>{$('paxRequested').value=2;setPassengerCount();seatAssignments=[null,2,null,null,null,null,1,null,null];$('paxRequested').dispatchEvent(new Event('blur'));});
+  assert.deepEqual(await page.evaluate(()=>seatAssignments),[null,2,null,null,null,null,1,null,null]);
   // A previous mission's overrides must never seed a new mission.
   await page.evaluate(()=>{$('captWt').value=230;$('foWt').value=220;$('taxiFuel').value=500;resetMissionForNewTrip();});
   assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);

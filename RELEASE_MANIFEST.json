@@ -1,7 +1,7 @@
 {
   "schema": "kusa.flightops.release.v1",
   "build": "5.26.48",
-  "release": "5.26.48-reviews-and-crew.1",
+  "release": "5.26.48-reviews-and-crew.2",
   "status": "READY FOR REVIEW",
   "scope": "Software packaging integrity; not aircraft performance or flight-use approval.",
   "files": [
@@ -32,8 +32,8 @@
     },
     {
       "path": "mission-service.js",
-      "size_bytes": 17923,
-      "sha256": "e96e70dd34d6683ee9cfa8ae23563599b77088a1b487c2717c06fa7907db6651"
+      "size_bytes": 18188,
+      "sha256": "8516159c7b18e274ee3ad7d866684f345ed00ec935b54fb92cf038f2759df4a4"
     },
     {
       "path": "package-lock.json",
@@ -42,8 +42,8 @@
     },
     {
       "path": "package.json",
-      "size_bytes": 2655,
-      "sha256": "31bcb1c282c49f110e6a4e9e71b00f32dc6c803519cd95cd7a47fe0087326610"
+      "size_bytes": 2690,
+      "sha256": "b24e7a31205fc5f194d4e6d64591059bfb22251a282ec31af03e7c4e64e3bd82"
     },
     {
       "path": "platform.js",
@@ -387,8 +387,8 @@
     },
     {
       "path": "public/index.html",
-      "size_bytes": 731273,
-      "sha256": "00cbf0735da7d0922b33f1cb571b1a13aec248d05fc37c44f033b302d10ec9e1"
+      "size_bytes": 739946,
+      "sha256": "b44a1726ea6a3795130a3e3b1cb5f57464e5e837fd3f716aaa17f0d3e853d39d"
     },
     {
       "path": "public/invite.html",
@@ -417,13 +417,13 @@
     },
     {
       "path": "public/mission-review.css",
-      "size_bytes": 7295,
-      "sha256": "72def6edecc7aaf088d85cb6f74cfc5137ee96280cf86d76f54abd4ec9279b8a"
+      "size_bytes": 9505,
+      "sha256": "705e2a3ad30bc131e4df2cc21e16bece7416258b00248cc8df71142c28252306"
     },
     {
       "path": "public/mission-review.js",
-      "size_bytes": 31325,
-      "sha256": "e2f43ee8a79ed522447be21c09826d4a1cd43fe786294c1a7e8f8a9b93353411"
+      "size_bytes": 32133,
+      "sha256": "85ef89beb5e75d038c1675e725b17fb27afd4e4b463fc8dcf1ed7b98a5153d45"
     },
     {
       "path": "public/numeric-entry.css",
@@ -442,8 +442,8 @@
     },
     {
       "path": "public/review-basis.js",
-      "size_bytes": 3032,
-      "sha256": "97d8bfc60afeed46a5d1d23f4995bc10a18e3cd682dca849e1062f07949ca532"
+      "size_bytes": 3688,
+      "sha256": "f89ea9ba3986cbf43b64b6ba4ec755f0402564e8647eb1cf7ad6311db1247bf3"
     },
     {
       "path": "public/sw.js",

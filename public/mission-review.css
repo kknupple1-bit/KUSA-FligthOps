@@ -86,3 +86,33 @@
  .mission-gate-review .notam-decision button[data-notam-review]{font-size:16px!important;padding:12px 8px}
 }
 @media print{.notam-decision .notam-list,#obstacleNotamItems{max-height:none;overflow:visible}}
+
+/* Keep the return and next actions together, clear of the bottom tab row. */
+.mission-review-nav{
+ position:fixed;z-index:9997;right:max(14px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
+ display:flex;align-items:center;gap:10px;padding:6px;border-radius:14px;background:#051526;
+ border:1px solid #537499;box-shadow:0 6px 24px #0009;max-width:calc(100vw - 20px);box-sizing:border-box
+}
+.mission-review-nav button.mission-told-float,.mission-review-nav button.mission-review-next{
+ position:static;display:block;flex:1 1 auto;margin:0!important;width:auto!important;min-width:0;min-height:48px;
+ font:750 15px/1.2 system-ui,sans-serif!important;border-radius:9px;padding:10px 14px!important;
+ white-space:normal;cursor:pointer;box-shadow:none;touch-action:manipulation
+}
+.mission-review-nav button.mission-review-next{color:#061729!important;background:#ffca5b!important;border:2px solid #ffe4ad!important}
+.mission-review-nav .mission-review-progress{font:bold 14px/1.2 system-ui,sans-serif;color:#e4f2ff;text-align:center}
+.mission-review-nav [hidden]{display:none!important}
+.told-open-count{display:block;font-size:15px;line-height:1.3;margin-bottom:10px}
+#toldOverall,#f9ToldOverall{scroll-margin-top:12px}
+.told-attention-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:stretch;gap:8px}
+.told-attention-list button.told-attention-link{
+ border-radius:9px!important;font:750 14px/1.35 system-ui,sans-serif!important;min-width:0;padding:12px!important;
+ display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%!important;margin:0!important
+}
+.told-attention-list button.told-attention-link::after{font-size:20px;line-height:1}
+@media(max-width:850px){
+ .mission-review-nav{right:10px;bottom:calc(84px + env(safe-area-inset-bottom));gap:6px}
+ .mission-review-nav button.mission-told-float,.mission-review-nav button.mission-review-next{font-size:14px!important;padding:8px 10px!important}
+ #opsView,#f900bmissionView{padding-bottom:174px}
+}
+@media(max-width:420px){.mission-review-nav .mission-review-progress{font-size:12px;max-width:58px}}
+@media print{.mission-review-nav{display:none!important}}

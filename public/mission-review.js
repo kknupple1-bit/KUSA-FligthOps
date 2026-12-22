@@ -191,10 +191,17 @@ async function recordIndividualSignoff(kind,outcome,context){
  const response=await fetch(`/api/missions/${encodeURIComponent(record.server_mission_id)}/signoffs`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({expected_revision:record.server_revision,kind,outcome,context})});
  const body=await response.json();
- if(!response.ok)throw new Error(body.error||'Review could not be recorded');
+ if(!response.ok)throw new Error(response.status===413?'The notice set exceeds the size limit. No review was saved.':body.error==='REVISION_CONFLICT'?'This draft changed on another device. Refresh Flight Plans and check the new revision.':body.error||'Review could not be recorded');
  if(reviewContextKey(context)!==reviewContextKey(kind==='pilot_review'?missionPilotContext():missionNotamContext(kind==='destination_notam'?'dest':'dep')))throw new Error('Mission data or runway changed. Review the current plan again.');
- updateLocalMissionRecord(record.id,{server_signoffs:body.mission.signoffs});
- individualMissionReviews.set(individualReviewKey(kind,context),body.mission.signoffs.filter(s=>s.user_id===cloudSyncUser.id&&s.kind===kind&&s.revision===record.server_revision).at(-1));
+ const latest=findLocalMissionRecord(record.id);
+ if(!latest||latest.server_mission_id!==body.mission.id||latest.server_revision!==body.mission.revision){
+  if(typeof checkActiveCrewReviews==='function')checkActiveCrewReviews();
+  throw new Error('A newer draft is open. Check the review history before retrying.');
+ }
+ const signed=body.mission.signoffs.filter(s=>s.user_id===cloudSyncUser.id&&s.kind===kind&&s.revision===record.server_revision&&reviewContextKey(s.context)===reviewContextKey(context)).at(-1);
+ if(!signed||signed.outcome!==outcome)throw new Error('The server did not confirm this review. Check review history before retrying.');
+ updateLocalMissionRecord(record.id,{server_revision:body.mission.revision,server_signoffs:body.mission.signoffs});
+ individualMissionReviews.set(individualReviewKey(kind,context),signed);
  return body.mission;
 }
 async function syncMissionBeforeReview(){
@@ -221,7 +228,7 @@ async function syncMissionBeforeReview(){
 function refreshMissionReviewDisplays(){
  renderDepartureObstacleReview();
  updateDepartureRunwayAssessment();updateLandingRunwayAssessment();applyLandingRunwayGateToStatus();syncTakeoffSection();updateToldCard();
- if(window.currentMissionMeta?.aircraft==='F900B'){f9UpdateOperationalGate();f9RenderCanonicalParityFields();}
+ if(window.currentMissionMeta?.aircraft==='F900B'){f9UpdateOperationalGate();f9RenderCanonicalParityFields();renderF9ToldAttentionIssues();}
  for(const aircraft of ['f50','f9'])for(const which of ['dep','dest'])syncMissionNotamGate(aircraft+'Canon'+(which==='dep'?'Dep':'Dest')+'Notam',which);
  classifyOperationalGates();
 }
