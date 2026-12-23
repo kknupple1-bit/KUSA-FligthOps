@@ -345,3 +345,31 @@ test('background saves never replace a newer visible tab or requeue a clean draf
  c.original=record;c.changed=structuredClone(record);c.changed.state.fob_verified=false;
  assert.equal(dev.run('unchangedDraftInputs(original,changed)'),false,'a real change to FOB confirmation must be saved');
 });
+
+test('same-revision offline edits survive stale background saves and a closed draft stays archived',()=>{
+ const dev=device('http://127.0.0.1','unused'),c=dev.context;
+ vm.runInContext(html.slice(html.indexOf('function unchangedDraftInputs('),html.indexOf('function scheduleDraftSave(){')),c);
+ vm.runInContext(html.slice(html.indexOf('function canArchiveActiveTrip('),html.indexOf('async function completeMission(')),c);
+ c.navigator.onLine=false;c.draftSaveTimer=null;c.sessionStorage={setItem(){}};
+ c.updateOfflineReadiness=()=>{};c.persistRefreshContext=()=>{};c.OFFLINE_LAST_ACTIVE_KEY='last';
+ c.alert=()=>{};c.missionReviewRequests=new Map();c.pendingTripDateChange=()=>false;
+ const start={id:'local-tab',server_mission_id:'shared',server_revision:4};
+ const original={...start,state:{fob_lb:9000,fob_verified:false},server_sync_state:'synced'};
+ dev.putDraft(original);c.window.currentMissionMeta={...start};
+ c.draftRecord=()=>({id:start.id,state:{fob_lb:8500,fob_verified:true}});
+ assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),true);
+ const saved=dev.drafts()[0],queue=dev.run('JSON.stringify(getMissionSyncQueue())');
+ assert(saved.local_edit_id);assert.equal(saved.server_revision,4);assert.equal(saved.server_sync_state,'queued_offline');
+ assert.equal(c.window.currentMissionMeta.local_edit_id,saved.local_edit_id);
+ assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),true,'same tab can save');
+ c.window.currentMissionMeta={...start};c.draftRecord=()=>structuredClone(original);
+ assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),false);
+ assert.equal(dev.run('canArchiveActiveTrip(window.currentMissionMeta)'),false);
+ assert.deepEqual(dev.drafts()[0],saved);assert.equal(dev.run('JSON.stringify(getMissionSyncQueue())'),queue);
+ c.window.currentMissionMeta={...start,local_edit_id:saved.local_edit_id};
+ dev.putArchive({...saved,completed_at:'2026-12-23T15:10:00Z'});
+ assert.equal(dev.run('saveCurrentDraft()'),false);
+ assert.equal(dev.run('canArchiveActiveTrip(window.currentMissionMeta)'),false);
+ assert.equal(dev.drafts().length,0);assert.equal(dev.archive()[0].state.fob_lb,8500);
+ assert.equal(dev.run('JSON.stringify(getMissionSyncQueue())'),queue);
+});

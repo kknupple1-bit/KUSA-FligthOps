@@ -35,6 +35,8 @@ test('non-impacting notices clear automatically without creating any pilot signo
   [[{raw:'!BPT OBST CRANE 203FT AGL'}],false],
   [[{raw:'!BPT IAP RNAV (GPS) RWY 30 AMDT'}],false],
   [[{raw:'!BPT TWY A WIP ADJ RWY 30'}],false],
+  [[{raw:'!BPT TWY Z CLSD RWY 12/30 CLSD'}],false],
+  [[{raw:'!BPT TWY Z CLSD. AD AP CLSD'}],false],
   [[{raw:'!BPT RWY 16 CLSD AD CLSD'}],false],
   [[{raw:'!BPT ALL RWYS CLSD'}],false],[[{raw:'!BPT RWY 16 AND 30 CLSD'}],false],
   [[{raw:'!BPT NAV DME NOT MNT'}],false],

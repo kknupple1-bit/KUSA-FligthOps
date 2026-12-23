@@ -258,8 +258,18 @@ test('runway subjects include padded suffixes, spaced pairs and ICAO E field, wi
   ['TWY Z CLSD. RWY 12/30 CLSD','12','CLOSED'],['!KBPT AD AP CLSD','12','CLOSED'],
   ['A1111/26 NOTAMN Q) SOME DATA E) RWY 12/30 CLSD','12','CLOSED'],
   ['RWY 09L/27R LDA 4500FT','09L','RESTRICTED'],
+  ['!BPT 12/001 BPT RWY 12/30 AND 16/34 CLSD','16','CLOSED'],
+  ['RWYS 12/30, 16/34 CLSD','34','CLOSED'],['RUNWAYS 12/30 AND 16/34 CLOSED','34','CLOSED'],
+  ['TWY Z CLSD RWY 16/34 CLSD','16','CLOSED'],['TWY Z CLSD RWY 16/34 CLSD','12','OPEN'],
+  ['RWY 12/30 CLSD. RWY 16/34 RSTR','16','RESTRICTED'],
   ['TWY E BTN TWY D AND RWY 12/30 CLSD','30','OPEN'],['RWY 09L/27R CLSD','9R','OPEN']
  ])assert.equal(c.parseRunwayClosureFromNotams([{raw}],id).state,status,raw);
+ const parse=(...items)=>c.parseRunwayClosureFromNotams(items.map(raw=>({raw})),'16');
+ assert.equal(parse('RWY 16 LDA 6200FT TORA 4400FT').usable,4400);
+ assert.equal(parse('RWY 16 RSTR','RWY 16 TORA 6000FT').usable,null);
+ assert.equal(parse('RWY 16 TORA 6000FT','RWY 16 RSTR').usable,null);
+ assert.equal(parse('RWY 16 RSTR. RWY 16 TORA 6000FT').usable,null);
+ assert.equal(parse('RWY 16 RSTR','RWY 16 CLSD').state,'CLOSED');
 });
 test('F50 recalculation cannot mask even a fractional BFL overrun',()=>{
  const d=require('./helpers/f50-gate-harness.cjs').device({});

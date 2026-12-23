@@ -116,7 +116,8 @@ function missionNotamAutomatic(which){
   const raw=String(item?.raw||item?.text||item?.message||'').toUpperCase().replace(/\s+/g,' ').trim();
   if(!raw)return false;
   const text=raw.includes(' E) ')?raw.split(' E) ').slice(1).join(' E) '):raw;
-  if(/\b(?:AD|AERODROME|AIRPORT)\s+(?:CLSD|CLOSED|RESTRICTED)\b/.test(text))return false;
+  if(/\b(?:AD(?: AP)?|AERODROME|AIRPORT)\s+(?:CLSD|CLOSED|RSTR|RESTRICTED)\b/.test(text))return false;
+  if(/\b(?:CLSD|CLOSED|RSTR|RESTRICTED)\b.*\b(?:RWYS?|RUNWAYS?|AD|AIRPORT|AERODROME)\b/.test(text))return false;
   if(/\b(?:OBST|OBSTACLE|CRANE|TOWER|WIP|CONSTRUCTION|WORK|WILDLIFE|HAZARD|UNSAFE|INCursion|CONTAMINATED)\b/i.test(text))return false;
   const subject=text.match(/\b(TWY|TAXIWAY|APRON|RAMP|RWY|RUNWAY|AD|AERODROME|AIRPORT|NAV|IAP|SID|STAR|SVC|COM)\b/)?.[1];
   if(['TWY','TAXIWAY','APRON','RAMP'].includes(subject))return /\b(?:CLSD|CLOSED)\b/.test(text);
@@ -210,7 +211,8 @@ async function recordIndividualSignoff(kind,outcome,context){
  if(!response.ok)throw new Error(response.status===413?'The notice set exceeds the size limit. No review was saved.':body.error==='REVISION_CONFLICT'?'This draft changed on another device. Open Flight Plans to check the newer revision.':body.error||'Review could not be recorded');
  if(reviewContextKey(context)!==reviewContextKey(kind==='pilot_review'?missionPilotContext():missionNotamContext(kind==='destination_notam'?'dest':'dep')))throw new Error('Mission data or runway changed. Review the current plan again.');
  const latest=findLocalMissionRecord(record.id);
- if(!latest||latest.server_mission_id!==body.mission.id||latest.server_revision!==body.mission.revision){
+ if(!latest||latest.server_mission_id!==body.mission.id||latest.server_revision!==body.mission.revision||
+    (typeof newerDraftInAnotherTab==='function'&&newerDraftInAnotherTab(window.currentMissionMeta,latest))){
   if(typeof checkActiveCrewReviews==='function')checkActiveCrewReviews();
   throw new Error('A newer draft is open. Check the review history before retrying.');
  }
@@ -235,13 +237,14 @@ async function recordIndividualSignoff(kind,outcome,context){
 async function syncMissionBeforeReview(){
  if(typeof pendingTripDateChange==='function'&&pendingTripDateChange())throw new Error('Your trip date has an unsaved edit. In Mission Setup, Apply Date saves the edit; Cancel keeps the saved date. Then record your review again.');
  const missionId=window.currentMissionMeta?.id;if(!missionId)throw new Error('Open a saved mission before recording review.');
- if(saveCurrentDraft()===false)throw new Error('A newer draft was saved in another tab. Reopen from Flight Plans before signing.');
+ if(saveCurrentDraft()===false)throw new Error('This trip changed or was archived in another tab. Check Flight Plans before signing.');
  for(let pass=0;pass<3;pass++){
   const busy=typeof missionSyncInFlight!=='undefined'&&!!missionSyncInFlight;
   const before=JSON.stringify(getMissionSyncQueue().filter(item=>item.local_id===missionId));
   await flushMissionSyncQueue();
   if(window.currentMissionMeta?.id!==missionId)throw new Error('The active mission changed. Review the current plan again.');
   const record=findLocalMissionRecord(missionId);
+  if(typeof newerDraftInAnotherTab==='function'&&newerDraftInAnotherTab(window.currentMissionMeta,record))throw new Error('This trip changed or was archived. Check Flight Plans before signing.');
   if(record?.server_sync_state==='conflict')throw new Error('This mission has a revision conflict. Open Flight Plans to resolve it; your local copy is preserved.');
   if(record?.server_sync_state==='auth_required'||record?.server_sync_state==='wrong_account')throw new Error('Sign in with an authorized account and sync this draft before recording review.');
   const after=JSON.stringify(getMissionSyncQueue().filter(item=>item.local_id===missionId));

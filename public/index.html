@@ -5271,7 +5271,11 @@ function updateHomeDraftCount(){
  const rec=drafts.find(x=>x.id===wanted&&!x.completed&&!x.server_delete_pending);
  const allowed=!!rec&&rec.server_permissions?.write!==false&&(!rec.server_access_user_id||rec.server_access_user_id===cloudSyncUser?.id);
  button.hidden=!allowed;
- if(!allowed){button.textContent="";button.onclick=null;note.textContent="Open the saved trip to keep your reviews.";return;}
+ if(!allowed){
+  button.textContent="";button.onclick=null;
+  note.textContent=rec?.server_access_user_id&&!cloudSyncUser?.id?
+   "Reconnect and sign in to resume your saved trip.":"Open the saved trip to keep your reviews.";return;
+ }
  const title="Resume "+rec.dep+" → "+rec.dest+" · "+(rec.trip_number||rec.trip_date||"Draft");
  if(button.textContent!==title)button.textContent=title;
  const status=rec.server_sync_state==="conflict"?"Changes need attention in Flight Plans.":!navigator.onLine?"Offline · saved on this device":rec.server_sync_state==="synced"?"Draft synced · notices refresh on resume":"Saved on this device · sync pending";
@@ -5374,7 +5378,12 @@ function updateLocalMissionRecord(id,patch){
   if(di>=0){drafts[di]={...drafts[di],...patch};saveMissionDrafts(drafts)}
   const arch=getMissionArchive(),ai=arch.findIndex(x=>x.id===id);
   if(ai>=0){arch[ai]={...arch[ai],...patch};saveMissionArchive(arch)}
-  if(window.currentMissionMeta?.id===id)Object.assign(window.currentMissionMeta,patch);
+  if(window.currentMissionMeta?.id===id){
+    const active=window.currentMissionMeta;
+    if(di>=0&&(drafts[di].local_edit_id||null)!==(active.local_edit_id||null)){
+      active.staleDraft=true;active.crewCheckFailed=true;
+    }else Object.assign(active,patch);
+  }
   updateCloudSyncStatus();
   if(patch.server_signoffs&&window.currentMissionMeta?.id===id&&typeof refreshMissionReviewDisplays==="function")requestAnimationFrame(()=>{renderDepartureObstacleReview();refreshMissionReviewDisplays();});
 }
@@ -5389,7 +5398,7 @@ function displayCrewSync(){
  const failed=!!meta.crewCheckFailed;
  const issue=conflict||unauthorized||!navigator.onLine||failed;
  const verified=meta.crewCheckedRevision===rec?.server_revision&&meta.crewCheckedMission===rec?.server_mission_id&&!!meta.crewCheckedAt;
- const message=meta.staleDraft?"Newer trip saved in another tab. Reopen from Flight Plans before reviewing.":conflict?"Draft conflict. Local changes kept. Check Flight Plans before reviewing.":
+ const message=meta.staleDraft?"Trip changed or archived in another tab. Check Flight Plans before reviewing.":conflict?"Draft conflict. Local changes kept. Check Flight Plans before reviewing.":
   unauthorized?"Sign in again to check this crew’s reviews.":!navigator.onLine?"Offline. Showing this device’s saved reviews.":
   meta.reviewCacheFull?"Review saved on server. Storage full on this device. Free space and refresh Flight Plans.":
    failed?"Crew reviews could not be refreshed. Showing the last saved copy.":
@@ -5944,7 +5953,7 @@ async function restoreF900BFlightPlan(record,opts={}){
  applyF900BPlanState(state);
  manualWeather=manualWeatherForDraftResume(state,opts.fromDraft?(record.trip_date||state.trip_date):'');
  const newId=opts.newCopy?newMissionId():(record.id||newMissionId());
- window.currentMissionMeta={id:newId,trip_number:record.trip_number||allocateTripNumber(record.trip_date||state.trip_date||(opts.newCopy?localISODate(new Date()):(record.started_at||new Date()))),trip_date:record.trip_date||state.trip_date||localISODate(new Date()),leg_number:record.leg_number||1,aircraft:"F900B",registration:record.registration||state.registration||aircraftRegistration("F900B"),note:state.note||record.note||"",started_at:opts.newCopy?new Date().toISOString():(record.started_at||new Date().toISOString()),completed:false,reopened_from_draft:!!opts.fromDraft,imported_editable_copy:!!opts.newCopy,server_mission_id:opts.newCopy?null:(record.server_mission_id||null),server_revision:opts.newCopy?null:(record.server_revision||null),server_sync_state:opts.newCopy?null:(record.server_sync_state||null)};syncActiveTripDateInputs();
+ window.currentMissionMeta={id:newId,trip_number:record.trip_number||allocateTripNumber(record.trip_date||state.trip_date||(opts.newCopy?localISODate(new Date()):(record.started_at||new Date()))),trip_date:record.trip_date||state.trip_date||localISODate(new Date()),leg_number:record.leg_number||1,aircraft:"F900B",registration:record.registration||state.registration||aircraftRegistration("F900B"),note:state.note||record.note||"",started_at:opts.newCopy?new Date().toISOString():(record.started_at||new Date().toISOString()),completed:false,reopened_from_draft:!!opts.fromDraft,imported_editable_copy:!!opts.newCopy,local_edit_id:opts.newCopy?null:(record.local_edit_id||null),server_mission_id:opts.newCopy?null:(record.server_mission_id||null),server_revision:opts.newCopy?null:(record.server_revision||null),server_sync_state:opts.newCopy?null:(record.server_sync_state||null)};syncActiveTripDateInputs();
  if($("homeAircraft"))$("homeAircraft").value="F900B";
  restoreCrewFuelChecks(state,!!opts.fromDraft);
  showPlatformView("ops");
@@ -5985,7 +5994,10 @@ function unchangedDraftInputs(a,b){
  return snapshot(a)===snapshot(b);
 }
 function newerDraftInAnotherTab(meta,prior){
- return !!(meta?.staleDraft||(prior?.server_mission_id&&meta?.server_mission_id&&
+ // Offline writes can change a draft before the server issues a new revision.
+ return !!(meta?.staleDraft||prior?.completed||prior?.completed_at||prior?.server_archived_at||
+   (prior&&(prior.local_edit_id||null)!==(meta?.local_edit_id||null))||
+   (prior?.server_mission_id&&meta?.server_mission_id&&
    (prior.server_mission_id!==meta.server_mission_id||Number(prior.server_revision)>Number(meta.server_revision||0))));
 }
 function setLocalDraftStatus(text){
@@ -6001,25 +6013,28 @@ function saveCurrentDraft(){
  }
  let rec=draftRecord();if(!rec)return;
  clearTimeout(draftSaveTimer);draftSaveTimer=null;
- const arr=getMissionDrafts(),ix=arr.findIndex(x=>x.id===rec.id),prior=ix>=0?arr[ix]:null;
+ const arr=getMissionDrafts(),ix=arr.findIndex(x=>x.id===rec.id),prior=ix>=0?arr[ix]:findLocalMissionRecord(rec.id);
  const meta=window.currentMissionMeta;
- if(newerDraftInAnotherTab(meta,prior)){
+ if((ix<0&&prior)||newerDraftInAnotherTab(meta,prior)){
    // The visible form belongs to an earlier revision in a second tab.
    // Never borrow a newer revision number to upload these stale fields.
    meta.staleDraft=true;meta.crewCheckFailed=true;
    setLocalDraftStatus("Changes not saved • reopen from Flight Plans");
    try{sessionStorage.setItem("kusaPendingDraft:"+rec.id,JSON.stringify(rec));}catch{}
-   updateCloudSyncStatus("NEWER DRAFT SAVED IN ANOTHER TAB • REOPEN FROM FLIGHT PLANS","warn");
+   updateCloudSyncStatus("TRIP CHANGED OR ARCHIVED • CHECK FLIGHT PLANS","warn");
    return false;
  }
- if(options.onlyIfEdited&&prior&&unchangedDraftInputs(prior,rec)){
+ const same=!!prior&&unchangedDraftInputs(prior,rec);
+ if(options.onlyIfEdited&&same){
   setLocalDraftStatus("Saved on this device");
   updateCloudSyncStatus();return true;
  }
  if(prior)["server_local_mission_id","server_aircraft_id","server_access_user_id","server_permissions","server_signoffs","server_mission_id","server_revision","server_owner_user_id","server_synced_at","server_sync_state","server_sync_error","server_current_revision"].forEach(k=>{if(prior[k]!=null&&rec[k]==null)rec[k]=prior[k]});
  if(rec.server_sync_state!=="conflict")rec.server_sync_state=navigator.onLine?"queued":"queued_offline";
+ rec.local_edit_id=same?(prior.local_edit_id||null):crypto.randomUUID();
  if(ix>=0)arr[ix]=rec;else arr.unshift(rec);
  saveMissionDrafts(arr);
+ meta.local_edit_id=rec.local_edit_id;
  try{localStorage.setItem(OFFLINE_LAST_ACTIVE_KEY,String(rec.id||""))}catch(e){}
  const pkg=rec.state?.offline_mission_package;
  if(pkg?.data)saveOfflineMissionPackage(pkg.dep||rec.dep,pkg.dest||rec.dest,pkg.alt||rec.alt,pkg.data);
@@ -6118,7 +6133,7 @@ function saveAndCloseTrip(){
  try{
   clearTimeout(draftSaveTimer);draftSaveTimer=null;
   if(!saveCurrentDraft({onlyIfEdited:true})){
-   alert("A newer draft is open in another tab. Check Flight Plans before continuing. Your changes have not been uploaded.");return;
+   alert("This trip changed or was archived in another tab. Check Flight Plans before continuing. Your edits have not been uploaded.");return;
   }
   localStorage.setItem(OFFLINE_LAST_ACTIVE_KEY,meta.id);
   window.currentMissionMeta=null;
@@ -6134,8 +6149,11 @@ async function resumeDraftById(id,button){
   if(navigator.onLine)await reconcileCloudDrafts();
   if(activePlatformView!==startView)return;
   const drafts=getMissionDrafts(),index=drafts.findIndex(d=>d.id===id),d=drafts[index];
-  if(!d||d.server_delete_pending||d.completed||d.server_access_user_id&&d.server_access_user_id!==cloudSyncUser?.id){
-   showPlatformView("archive");return;
+  if(!d||d.server_delete_pending||d.completed){
+   showPlatformView("archive");alert("This draft is no longer active. Check Flight Plans for the latest trip.");return;
+  }
+  if(d.server_access_user_id&&d.server_access_user_id!==cloudSyncUser?.id){
+   showPlatformView("archive");alert(navigator.onLine?"Sign in with the account that saved this trip to resume it.":"Reconnect and sign in to verify access to this saved trip.");return;
   }
   if(d.server_sync_state==="conflict"){
    showPlatformView("archive");alert("A newer version needs review. Your device copy is preserved. Check the sync status in Flight Plans.");return;
@@ -6609,6 +6627,10 @@ if($("homeTripNote"))$("homeTripNote").value=s.note||record.note||"";
 
  window.currentMissionMeta={
    id:record.id||newMissionId(),
+   local_edit_id:opts.fromDraft?record.local_edit_id||null:null,
+   server_mission_id:opts.fromDraft?record.server_mission_id||null:null,
+   server_revision:opts.fromDraft?record.server_revision||null:null,
+   server_sync_state:opts.fromDraft?record.server_sync_state||null:null,
    trip_number:record.trip_number||allocateTripNumber(record.trip_date||s.trip_date||record.started_at||new Date()),
    trip_date:record.trip_date||s.trip_date||localISODate(new Date()),
    leg_number:record.leg_number||1,
@@ -6813,7 +6835,9 @@ async function openDraftFlightPlan(i){
  // Crew fuel checks were restored with the saved quantities above. Opening a
  // shared draft is not a new fuel-verification event or another pilot's signoff.
  markDraftFOBReverify();
- window.currentMissionMeta={id:m.id||newMissionId(),trip_number:m.trip_number||allocateTripNumber(m.trip_date||m.state?.trip_date||m.started_at||new Date()),trip_date:m.trip_date||m.state?.trip_date||localISODate(new Date()),leg_number:m.leg_number||1,aircraft:m.aircraft||"N33AP",note:m.note||"",started_at:m.started_at||new Date().toISOString(),completed:false,reopened_from_draft:true,server_mission_id:m.server_mission_id||null,server_revision:m.server_revision||null,server_sync_state:m.server_sync_state||null};syncActiveTripDateInputs();
+ // Keep the live edit token and server revision if autosave ran during the awaits.
+ Object.assign(window.currentMissionMeta,{reopened_from_draft:true,reopened_from_archive:false});
+ syncActiveTripDateInputs();
  updateWeatherSourceBadges();recalculate();updateToldCard();saveResumedDraft();showPlatformView("ops");
 }
 function deleteDraftFlightPlan(i){const m=getMissionDrafts()[i];if(!m)return;if(!confirm(`Delete draft ${m.dep||"—"} → ${m.dest||"—"} for all authorized aircraft users and synced devices?`))return;requestMissionDeletion(m.id)}
@@ -8820,32 +8844,40 @@ function explicitSelectedRunwayRestriction(raw,runwayId){
    /(?:LDA|USABLE|AVBL|AVAILABLE|TORA)\D{0,16}(\d{3,5})\s*FT/,
    /(\d{3,5})\s*FT\D{0,16}(?:USABLE|AVBL|AVAILABLE)/
  ]){
-   const m=body.match(p);if(m){const v=Number(m[1]);if(Number.isFinite(v))usable=usable==null?v:Math.min(usable,v)}
+   for(const m of body.matchAll(new RegExp(p.source,"g"))){
+     const v=Number(m[1]);if(Number.isFinite(v))usable=usable==null?v:Math.min(usable,v);
+   }
  }
  const restricted=/\bRSTR\b|\bRESTRICTED\b/.test(body);
  return Number.isFinite(usable)||restricted?{usable,restricted}:null;
 }
 function parseRunwayClosureFromNotams(items, runwayId){
- let state="OPEN",usable=null,matched=[],closureMatches=[],restrictionMatches=[],advisoryMatches=[];
+ let state="OPEN",usable=null,unresolved=false,matched=[],closureMatches=[],restrictionMatches=[],advisoryMatches=[];
  for(const n of items||[]){
    const raw=String(n.raw||n.text||n.message||n||"").toUpperCase().replace(/\s+/g," ").trim();
-   if(!raw||!selectedRunwayMention(raw,runwayId))continue;
+   // Parse each facility subject separately, retaining the original text for review.
+   const normalized=raw.replace(/\b(RWY|RUNWAY)S\b/g,"$1")
+     .replace(/\b(CLSD|CLOSED|RSTR|RESTRICTED)\s+(?=(?:RWY|RUNWAY|AD|AIRPORT|AERODROME)\s)/g,"$1. ");
+   if(!raw||(!selectedRunwayMention(normalized,runwayId)&&!runwayIdsFromSubject(normalized).includes(normRunwayId(runwayId))))continue;
    matched.push(raw);
-   if(explicitSelectedRunwayClosure(raw,runwayId)){
-     state="CLOSED";closureMatches.push(raw);continue;
+   const subjects=notamOperationalBody(normalized).split(/[.;]\s*(?=(?:RWY|RUNWAY|AD|AIRPORT|AERODROME|TWY|TAXIWAY)\s)/);
+   let closed=false,restricted=false;
+   for(const part of subjects){
+     if(explicitSelectedRunwayClosure(part,runwayId)){closed=true;continue;}
+     const rr=explicitSelectedRunwayRestriction(part,runwayId);
+     if(!rr)continue;
+     restricted=true;
+     if(!Number.isFinite(rr.usable)||rr.usable<=0)unresolved=true;
+     else usable=usable==null?rr.usable:Math.min(usable,rr.usable);
    }
-   const rr=explicitSelectedRunwayRestriction(raw,runwayId);
-   if(rr){
-     if(Number.isFinite(rr.usable))usable=usable==null?rr.usable:Math.min(usable,rr.usable);
+   if(closed){state="CLOSED";closureMatches.push(raw);}
+   else if(restricted){
      if(state!=="CLOSED")state="RESTRICTED";
      restrictionMatches.push(raw);
-   }else{
-     // ILS/LOC/GP, lighting, taxiway, procedure, obstacle, and other notices that
-     // merely mention the runway are advisories unless the runway itself is the subject.
-     advisoryMatches.push(raw);
-   }
+   }else advisoryMatches.push(raw);
  }
- return{state,usable,matched,closureMatches,restrictionMatches,advisoryMatches};
+ // A distance in another notice cannot resolve an unexplained restriction.
+ return{state,usable:unresolved?null:usable,matched,closureMatches,restrictionMatches,advisoryMatches};
 }
 function runwayImpactSummary(parsed,runwayId){
  const id=runwayId||"—";
