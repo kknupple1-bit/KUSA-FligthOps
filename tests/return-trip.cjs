@@ -61,7 +61,14 @@ const root=path.resolve(__dirname,'..');
     p.on('dialog',async d=>{issue('dialog '+d.message().slice(0,100));await d.dismiss();});
     p.on('pageerror',e=>issue('runtime '+e.message.slice(0,100)));
     p.on('response',r=>{if(r.url().endsWith('/signoffs'))posts.push(r.status());});
-    await p.clock.setFixedTime(start);await p.goto(base);await p.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
+    await p.addInitScript(instant=>{
+     const NativeDate=Date,baseOffset=instant-NativeDate.now();
+     window.elapsedTestMinutes=0;
+     window.Date=class extends NativeDate{
+      constructor(...a){super(...(a.length?a:[NativeDate.now()+baseOffset+60000*window.elapsedTestMinutes]));}
+      static now(){return NativeDate.now()+baseOffset+60000*window.elapsedTestMinutes;}
+     };
+    },start.getTime());await p.goto(base);await p.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
     return p;
    }
    const stable=async p=>{await p.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));await p.waitForTimeout(950);await p.waitForLoadState('networkidle',{timeout:20000});};
@@ -73,10 +80,10 @@ const root=path.resolve(__dirname,'..');
    const resume=async p=>{
     await p.locator('#archiveTabBtn').tap();
     const b=p.locator('.archive-item').filter({hasText:dep+' → '+dest}).getByRole('button',{name:'Resume Draft'}).first();
-    await b.waitFor();await p.waitForLoadState('networkidle',{timeout:20000});await b.tap();await p.locator(mission).waitFor();await stable(p);
+    await b.waitFor();await p.waitForLoadState('networkidle',{timeout:20000});await b.click();await p.locator(mission).waitFor();await stable(p);
    };
    try{
-    const p=await device(width);
+    const p=await device(width);result.ui=p;
     step='new trip';await p.locator('#homeView button[onclick="openNewTripForm()"]').tap();
     await p.locator('#homeAircraft').selectOption(f9?'F900B':'N33AP');
     for(const [id,value] of Object.entries({homeDep:dep,homeDest:dest,homeAlt:"KACT",homeFOB:f9?'12000':'9000',homeMissionFuel:'3000'}))await p.locator('#'+id).fill(value);
@@ -86,9 +93,9 @@ const root=path.resolve(__dirname,'..');
     step='fuel';await p.locator(f9?'#f9mFOBVerified':'#fobVerified').check();await p.waitForTimeout(1100);
     for(const which of ['dep','dest']){
      step='review '+which;
-     await p.locator('[aria-controls="'+ac+'Review_'+which+'"]').first().tap();
+     await p.locator('[aria-controls="'+ac+'Review_'+which+'"]').first().click();
      const action=p.locator('#'+ac+'Review_'+which+' [data-notam-review="'+which+'"]');
-     await action.tap();await p.waitForFunction(which=>missionNotamReviewed(which),which);
+     await p.waitForTimeout(720);await action.click();await p.waitForFunction(which=>missionNotamReviewed(which),which);
     }
     if(obstacle){
      step='obstacle';await back(p);await warning(p,/OBSTACLE NOTAM REVIEW REQUIRED/).tap();
@@ -102,7 +109,7 @@ const root=path.resolve(__dirname,'..');
     const before=result.before=await snapshot();assert(before.dep&&before.dest&&before.fuel&&(!obstacle||before.obs));
     step='return';const savedPosts=posts.length;
     later=true;changed=i===3;
-    await p.clock.setFixedTime(new Date(start.getTime()+1200000));
+    await p.evaluate(()=>{window.elapsedTestMinutes=20;});
     await resume(p);await back(p);await p.waitForTimeout(1200);
     const after=result.after=await snapshot();
     if(after.mid!==before.mid||after.saved!==before.saved||posts.length!==savedPosts)issue('draft or signoff history changed');
@@ -112,7 +119,7 @@ const root=path.resolve(__dirname,'..');
     if([3,4].includes(i)?after.dest:!after.dest)issue('wrong destination status');
     result.finished=true;
    }catch(e){result.error=step+' '+e.message.slice(0,240);}
-   finally{result.posts=posts;for(const c of contexts)await c.close();console.log('TRIP '+JSON.stringify(result));}
+   finally{if(result.error&&result.ui)result.screen=await result.ui.evaluate(()=>[activePlatformView,window.currentMissionMeta?.aircraft,window.currentMissionMeta?.id,$('dep').value,$('dest').value,document.activeElement?.id,document.querySelector('[data-notam-review-note="dep"]')?.textContent?.slice(0,130)]).catch(()=>[]);delete result.ui;result.posts=posts;for(const c of contexts)await c.close();console.log('TRIP '+JSON.stringify(result));}
   }
   // Isolate each pair. A hung WebKit network process must not invalidate
   // unrelated later trips. All ten results remain mandatory.
