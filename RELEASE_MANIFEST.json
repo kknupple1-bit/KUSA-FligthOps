@@ -42,8 +42,8 @@
     },
     {
       "path": "package.json",
-      "size_bytes": 2690,
-      "sha256": "b24e7a31205fc5f194d4e6d64591059bfb22251a282ec31af03e7c4e64e3bd82"
+      "size_bytes": 2720,
+      "sha256": "c69a4905f639dd7a2914e24288cab9af21739fe67f7d483ce2f53beb69a536d7"
     },
     {
       "path": "platform.js",
