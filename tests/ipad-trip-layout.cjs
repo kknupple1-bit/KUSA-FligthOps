@@ -86,9 +86,23 @@ const widths = [320, 375, 390, 393, 430, 600, 700, 701, 744, 768, 810, 820, 834,
               }
               window.$ = id => document.getElementById(id);
               window.textOf = id => window.$(id)?.textContent || '';
-              window.missionAttentionNavigate = target => { window.lastAttentionTarget = target; };
+              window.attentionTargets = [];
+              window.missionAttentionNavigate = target => window.attentionTargets.push(target);
+              // This isolated layout strips mission-review.js. Exercise the real TOLD
+              // renderers with two independent runway issues and a cleared case.
+              window.missionRunwayReviewIssue = (aircraft, which) => {
+                if (window.textOf('f9GateNotam') === 'PASS') return null;
+                const end = which === 'dep' ? 'Departure' : 'Destination';
+                const panel = aircraft === 'f9' ? 'f9Mission' : 'mission';
+                return {label:end.toUpperCase() + ' RUNWAY NOTAM REVIEW REQUIRED',
+                  target:panel + end + 'RunwayReview',focus:null};
+              };
               window.eval(attentionRenderers);
-              document.querySelectorAll('#attentionTestButton').forEach(el => el.removeAttribute('id'));
+              const runwayIssues = [
+                {label:'DEPARTURE RUNWAY NOTAM REVIEW REQUIRED',target:'missionDepartureRunwayReview'},
+                {label:'DESTINATION RUNWAY NOTAM REVIEW REQUIRED',target:'missionDestinationRunwayReview'},
+                {label:'OBSTACLE NOTAM REVIEW REQUIRED',target:'missionPilotReviewPanel',focus:'perfObs'}
+              ];
               const isF9 = view === 'f900bView';
               const box = document.getElementById(isF9 ? 'f9ToldOverall' : 'toldOverall');
               const gates = ['f9GateWB','f9GateFOB','f9GateWx','f9GateNotam','f9GateRunwayPerf','f9GateReturn','f9GateLocalData'];
@@ -97,9 +111,8 @@ const widths = [320, 375, 390, 393, 430, 600, 700, 701, 744, 768, 810, 820, 834,
                 gates.forEach(id => {document.getElementById(id).textContent = 'PASS';});
                 document.getElementById('f9GateNotam').textContent = 'CHECK';
                 renderF9ToldAttentionIssues();
-              } else renderToldAttentionIssues([{label:'NOTAM VERIFICATION REQUIRED',target:'missionDestinationRunwayReview'}]);
+              } else renderToldAttentionIssues(runwayIssues);
               const button = box.querySelector('button');
-              button.id = 'attentionTestButton';
               const warn = style(button);
               const rect = button.getBoundingClientRect();
               let stop;
@@ -110,8 +123,7 @@ const widths = [320, 375, 390, 393, 430, 600, 700, 701, 744, 768, 810, 820, 834,
               } else {gates.forEach(id => {document.getElementById(id).textContent = 'PASS';});renderF9ToldAttentionIssues();}
               const clear = style(box);
               if (isF9) {document.getElementById('f9GateNotam').textContent = 'CHECK';renderF9ToldAttentionIssues();}
-              else renderToldAttentionIssues([{label:'NOTAM VERIFICATION REQUIRED',target:'missionDestinationRunwayReview'}]);
-              box.querySelector('button').id = 'attentionTestButton';
+              else renderToldAttentionIssues(runwayIssues);
               return {warn,stop,clear,height:rect.height,width:rect.width,buttonCount:box.querySelectorAll('button').length};
             }, {view, attentionRenderers});
             const label = `${locale} ${width}px ${view} attention`;
@@ -125,8 +137,18 @@ const widths = [320, 375, 390, 393, 430, 600, 700, 701, 744, 768, 810, 820, 834,
             }
             assert.equal(result.clear.background, 'rgb(18, 59, 42)', label + ': cleared summary green');
             assert(result.clear.text.includes('SUMMARY CURRENT'), label + ': clear text');
-            await page.locator('#attentionTestButton').tap();
-            assert.equal(await page.evaluate(() => window.lastAttentionTarget), view === 'f900bView' ? 'f9CanonicalPerformanceCard' : 'missionDestinationRunwayReview', label + ': review navigation');
+            const f9 = view === 'f900bView';
+            const routes = f9
+              ? [['DEPARTURE','f9MissionDepartureRunwayReview'],['DESTINATION','f9MissionDestinationRunwayReview']]
+              : [['DEPARTURE','missionDepartureRunwayReview'],['DESTINATION','missionDestinationRunwayReview'],['OBSTACLE','missionPilotReviewPanel']];
+            assert.equal(result.buttonCount, routes.length, label + ': one link per open review');
+            for (const [name, target] of routes) {
+              const action = page.locator(f9 ? '#f9ToldOverall' : '#toldOverall').getByRole('button',{name:new RegExp(name,'i')});
+              const box = await action.boundingBox();
+              assert(box && box.height >= 44 && box.x >= 0 && box.x + box.width <= width + 1, label + ': touch-sized ' + name);
+              await action.tap();
+              assert.deepEqual(await page.evaluate(() => window.attentionTargets.splice(0)), [target], label + ': ' + name + ' review navigation');
+            }
             cases++;
           }
         }

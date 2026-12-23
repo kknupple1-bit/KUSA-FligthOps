@@ -9,3 +9,132 @@
 #opsView,#f900bmissionView{padding-bottom:86px}
 @media(max-width:850px){.mission-told-float{bottom:calc(86px + env(safe-area-inset-bottom));right:12px}}
 @media print{.mission-told-float{display:none!important}}
+
+/* The active review keeps its airport, evidence and action together. */
+.mission-gate-review-body,.mission-gate-review-body .notam-panel,.notam-decision{min-width:0;max-width:100%;box-sizing:border-box}
+.mission-gate-review-body .notam-panel>div:first-child>div{min-width:0}
+.mission-review-link[data-review-kind="notam"] .gate-action{
+ display:block;width:fit-content;border-bottom:1px solid currentColor;color:#ffe09b!important;font-weight:800;font-size:14px
+}
+.mission-review-link.gate-clear .gate-action{color:#9bf3d0!important}
+.mission-review-link.gate-stop .gate-action{color:#ffc1c7!important}
+#takeoffRunwayGateBox,#landingRunwayGateBox{grid-column:1/-1;min-width:0}
+#takeoffRunwayGateBox~div:empty{display:none}
+.mission-gate-review .runway-gate .notam-jump{
+ width:100%;font-weight:800;padding:10px 12px;margin-top:10px;border-radius:8px;
+ background:#152e49!important;color:#fff2c8!important;border:2px solid #ffc451!important
+}
+.notam-decision,#pilotObstacleReviewControl{
+ padding:14px;margin:12px 0 0;border:2px solid #ffbf49;border-radius:12px;
+ background:#0a1d30;overflow-wrap:anywhere;scroll-margin-block:18px 100px
+}
+.notam-decision h4,#pilotObstacleReviewControl label{font-weight:800!important;font-size:17px!important;line-height:1.3;color:#fff!important;margin:0 0 4px}
+.notam-decision .notam-count{font-weight:750;font-size:14px;color:#ffda8c;margin:5px 0 8px}
+.notam-decision:focus,.notam-decision :focus-visible,#pilotObstacleReviewControl :focus-visible,#obstacleNotamItems:focus-visible{
+ outline:3px solid #9ad7ff!important;outline-offset:3px
+}
+.notam-decision .notam-list,#obstacleNotamItems{
+ padding:8px 12px;box-sizing:border-box;max-height:clamp(116px,24vh,235px);overflow:auto;
+ max-width:100%;border:1px solid #45627d;border-radius:8px;background:#051322;
+ font-size:14px!important;line-height:1.5;color:#e4effa!important;scrollbar-color:#8eafcb #142c43;
+ -webkit-overflow-scrolling:touch
+}
+.notam-decision .notam-item,#obstacleNotamItems .notam-item{font-size:14px!important;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;padding:10px 0}
+.notam-decision .notam-item span{display:inline-block;color:#9bd6ff;margin-right:10px;font-size:12px;font-weight:bold;font-variant-numeric:tabular-nums}
+.mission-gate-review .notam-decision button[data-notam-review],#missionPilotReviewPanel #pilotObstacleReviewControl #perfObs{
+ display:block;box-sizing:border-box;white-space:normal;min-height:56px;width:100%!important;margin:12px 0 0;
+ padding:13px 14px;border:2px solid #ffdf89!important;border-radius:9px;
+ background:#ffbf39!important;color:#081a2d!important;-webkit-text-fill-color:#081a2d;
+ font:800 17px/1.32 system-ui,sans-serif!important;letter-spacing:normal!important;
+ box-shadow:0 3px 0 #bb7713;opacity:1!important;touch-action:manipulation
+}
+.mission-gate-review .notam-decision button[data-notam-review][hidden]{display:none!important}
+.mission-gate-review .notam-decision button[data-notam-review]:enabled:active{transform:translateY(2px);box-shadow:none}
+.mission-gate-review .notam-decision button[data-notam-review]:enabled:hover{background:#ffd26b!important}
+.mission-gate-review .notam-decision button[data-notam-review]:disabled{
+ background:#243b53!important;color:#eaf4ff!important;-webkit-text-fill-color:#eaf4ff;border-color:#6585a4!important;box-shadow:none
+}
+.notam-decision[data-state=recorded],.notam-decision[data-state=screened],#pilotObstacleReviewControl[data-state=recorded]{border-color:#51cf9d}
+.mission-gate-review .notam-decision[data-state=recorded] button[data-notam-review]:disabled,
+#missionPilotReviewPanel #pilotObstacleReviewControl[data-state=recorded] #perfObs{
+ background:#0b3b31!important;border-color:#59d7a4!important;color:#c1ffe0!important;-webkit-text-fill-color:#c1ffe0;box-shadow:none
+}
+.notam-decision[data-state=blocked],.notam-decision[data-state=error],#pilotObstacleReviewControl[data-state=blocked]{border-color:#ff8585}
+.notam-decision[data-state=blocked] .notam-count{color:#ffbcbf}
+.mission-gate-review .notam-decision[data-state=blocked] button[data-notam-review],
+#missionPilotReviewPanel #pilotObstacleReviewControl[data-state=blocked] #perfObs{
+ background:#641e2c!important;border-color:#ff8585!important;color:#fff!important;-webkit-text-fill-color:#fff;box-shadow:none
+}
+.notam-decision [data-notam-review-note],#pilotObstacleReviewControl p{font-size:14px!important;line-height:1.4;margin:10px 0}
+.notam-decision button[data-notam-refresh]{margin-top:4px;width:100%!important;font-size:14px;background:#112d48!important;border:1px solid #6285a4!important;color:#d2ebff!important}
+#missionPilotReviewPanel #missionObstacleReview{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+#missionPilotReviewPanel #missionObstacleReview #pilotObstacleReviewControl{grid-column:1/-1;min-width:0;margin:0}
+#pilotObstacleReviewControl .small{margin:6px 0 0;font-size:14px}
+#pilotObstacleReviewControl #perfObs option{background:#fff;color:#13263a;-webkit-text-fill-color:#13263a}
+#missionPilotReviewPanel #pilotObstacleReviewControl #perfObs{font-size:16px!important;padding-right:30px}
+#pilotObstacleReviewControl #retryDepartureNotamReview:not([hidden]){min-height:48px;background:#ffcd65!important;color:#081a2d!important;font-weight:800}
+@media(max-width:850px){
+ #missionPilotReviewPanel #missionObstacleReview{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .notam-decision,#pilotObstacleReviewControl{scroll-margin-bottom:152px}
+}
+@media(max-width:560px){
+ #missionPilotReviewPanel #missionObstacleReview{grid-template-columns:1fr!important}
+ .mission-gate-review-body{padding:0 6px 10px}
+ .mission-gate-review-body .notam-panel{padding:8px}
+ .notam-decision,#pilotObstacleReviewControl{padding:10px}
+ .notam-decision .notam-list,#obstacleNotamItems{max-height:clamp(100px,20vh,160px)}
+ .mission-gate-review .notam-decision button[data-notam-review]{font-size:16px!important;padding:12px 8px}
+}
+@media print{.notam-decision .notam-list,#obstacleNotamItems{max-height:none;overflow:visible}}
+
+/* Keep the return and next actions together, clear of the bottom tab row. */
+.mission-review-nav{
+ position:fixed;z-index:9997;right:max(14px,env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
+ display:flex;align-items:center;gap:10px;padding:6px;border-radius:14px;background:#051526;
+ border:1px solid #537499;box-shadow:0 6px 24px #0009;max-width:calc(100vw - 20px);box-sizing:border-box
+}
+.mission-review-nav button.mission-told-float,.mission-review-nav button.mission-review-next{
+ position:static;display:block;flex:1 1 auto;margin:0!important;width:auto!important;min-width:0;min-height:48px;
+ font:750 15px/1.2 system-ui,sans-serif!important;border-radius:9px;padding:10px 14px!important;
+ white-space:normal;cursor:pointer;box-shadow:none;touch-action:manipulation
+}
+.mission-review-nav button.mission-review-next{color:#061729!important;background:#ffca5b!important;border:2px solid #ffe4ad!important}
+.mission-review-nav .mission-review-progress{font:bold 14px/1.2 system-ui,sans-serif;color:#e4f2ff;text-align:center}
+.mission-review-nav [hidden]{display:none!important}
+.told-open-count{display:block;font-size:15px;line-height:1.3;margin-bottom:10px}
+#toldOverall,#f9ToldOverall{scroll-margin-top:12px}
+.told-attention-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));align-items:stretch;gap:8px}
+.told-attention-list button.told-attention-link{
+ border-radius:9px!important;font:750 14px/1.35 system-ui,sans-serif!important;min-width:0;padding:12px!important;
+ display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%!important;margin:0!important
+}
+.told-attention-list button.told-attention-link::after{font-size:20px;line-height:1}
+@media(max-width:850px){
+ .mission-review-nav{right:10px;bottom:calc(84px + env(safe-area-inset-bottom));gap:6px}
+ .mission-review-nav button.mission-told-float,.mission-review-nav button.mission-review-next{font-size:14px!important;padding:8px 10px!important}
+ #opsView,#f900bmissionView{padding-bottom:174px}
+}
+@media(max-width:420px){.mission-review-nav .mission-review-progress{font-size:12px;max-width:58px}}
+@media print{.mission-review-nav{display:none!important}}
+
+.crew-sync-line:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font:650 14px/1.35 system-ui,sans-serif;color:#bed5e9;margin:8px 0}
+.crew-sync-line.warn{color:#ffd682!important}.crew-sync-line.bad{color:#ffacae!important}
+.crew-sync-line button{min-height:44px;width:auto!important;padding:8px 14px!important}
+.mission-review-progress[data-unsynced]{color:#ffd682}
+
+/* Keep the pending work and the way back together in both aircraft views. */
+.mission-review-progress.has-stop{color:#ffada1}
+.mission-review-nav button.mission-review-next:disabled{opacity:.75}
+button.trip-primary,#resumeLastDraft{
+ background:#11446b!important;border:1px solid #58b9ef!important;color:#fff!important;
+ border-radius:9px!important;min-height:46px;font-weight:750!important
+}
+#resumeLastDraft{display:block;margin:10px 0 5px;text-align:left;width:100%;line-height:1.35}
+#resumeLastDraft[hidden]{display:none!important}
+#lastDraftStatus{line-height:1.45}
+@media(max-width:520px){
+ .mission-review-nav{left:10px;right:10px;justify-content:space-between;gap:5px;padding:5px;max-width:none}
+ .mission-review-nav .mission-review-progress{min-width:50px;max-width:70px;font-size:12px;line-height:1.25}
+ .mission-review-nav button.mission-review-next{flex:1 1 46%;min-height:48px}
+ .mission-review-nav button.mission-told-float{flex:1 1 33%;min-height:48px}
+}

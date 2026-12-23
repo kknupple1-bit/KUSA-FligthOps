@@ -77,7 +77,21 @@ const root=path.resolve(__dirname,'..');
    await page.evaluate(id=>{tripDateEditPending(id);},id);
    assert.equal(await page.evaluate(()=>pendingTripDateChange()),false,'unchanged native date events do not block reviews');
   }
+  // Merely visiting passenger count must not move manually assigned seats.
+  await page.evaluate(()=>{$('paxRequested').value=2;setPassengerCount();seatAssignments=[null,2,null,null,null,null,1,null,null];$('paxRequested').dispatchEvent(new Event('blur'));});
+  assert.deepEqual(await page.evaluate(()=>seatAssignments),[null,2,null,null,null,null,1,null,null]);
   // A previous mission's overrides must never seed a new mission.
+  await page.evaluate(()=>{
+   $('perfInputMode').value='MANUAL';$('toRunwayCondition').value='WET';$('toConfig').value='SLATS';$('emerReturnBurn').value=2250;
+   $('f9mLdgMode').value='HYD1';$('f9mToAI').value='ON';$('f9mReturnBurn').value=1550;
+   resetMissionForNewTrip();
+  });
+  assert.deepEqual(await page.evaluate(()=>['perfInputMode','toRunwayCondition','toConfig','emerReturnBurn','f9mLdgMode','f9mToAI','f9mReturnBurn'].map(id=>$(id).value)),
+   ['LIVE','DRY','S20','500','NORMAL','OFF','500']);
+  await page.evaluate(()=>{$('homeAircraft').value='F900B';$('homeAircraft').dispatchEvent(new Event('change'));});
+  assert.deepEqual(await page.evaluate(()=>[$('homeFOB').max,$('homeMissionFuel').max]),['19165','19165']);
+  await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeAircraft').dispatchEvent(new Event('change'));});
+  assert.deepEqual(await page.evaluate(()=>[$('homeFOB').max,$('homeMissionFuel').max]),['15514','15514']);
   await page.evaluate(()=>{$('captWt').value=230;$('foWt').value=220;$('taxiFuel').value=500;resetMissionForNewTrip();});
   assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);
   await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeDep').value='KBPT';$('homeDest').value='KDTO';$('homeFOB').value=9000;$('homeMissionFuel').value=3000;startNewTrip();});
@@ -135,6 +149,11 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(()=>refreshDepartureNotams(true));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')),false,'acknowledgment cannot clear runway closure');
   assert.equal(await page.evaluate(()=>effectiveDepartureRunwayAssessment().state),'CLOSED');
+  await page.evaluate(()=>{recalculate();updateToldCard();});
+  for(const id of ['opTakeoffStatus','opEmerStatus']){
+   assert.match(await page.locator('#'+id).textContent(),/NO-GO.*CLOSED/);
+   assert.equal(await page.locator('#'+id).evaluate(e=>e.classList.contains('bad')),true);
+  }
   await page.evaluate(()=>openMissionGateReview('f50','dep'));
   assert.equal(await page.locator('#takeoffRunwayGate').innerText(),'NO-GO');
   assert.match(await page.locator('#f50Review_dep [data-notam-review-note="dep"]').innerText(),/Review recorded.*remains blocking/);
@@ -303,13 +322,41 @@ const root=path.resolve(__dirname,'..');
   // Complete weather first, then retrieve the current notice set before review.
   await page.waitForLoadState('networkidle');
   await page.evaluate(async()=>{await refreshDepartureNotams(true);await refreshNotams();});
-  await page.evaluate(()=>acknowledgeMissionNotams('dest'));await page.evaluate(()=>acknowledgeMissionNotams('dep'));
+  const beforeNext=signoffPosts;
+  await page.evaluate(()=>showPlatformView('told'));
+  await page.locator('#toldOverall button').filter({hasText:'DEPARTURE RUNWAY NOTAM REVIEW REQUIRED'}).tap({timeout:7000});
+  await page.waitForFunction(()=>document.activeElement?.id==='f50Decision_dep',null,{timeout:5000});
+  await page.locator('#opsView .mission-review-next').tap({timeout:5000});
+  await page.waitForFunction(()=>document.activeElement?.id==='f50Decision_dest',null,{timeout:5000});
+  assert.equal(signoffPosts,beforeNext,'moving between pending reviews cannot sign for the pilot');
+  await page.locator('#opsView .mission-told-float').tap({timeout:5000});
+  for(const which of ['dest','dep']){
+   const before=signoffPosts;
+   await page.evaluate(()=>showPlatformView('told'));
+   await page.locator('#toldOverall button').filter({hasText:which==='dep'?'DEPARTURE RUNWAY NOTAM REVIEW REQUIRED':'DESTINATION RUNWAY NOTAM REVIEW REQUIRED'}).click({timeout:7000});
+   await page.waitForFunction(which=>document.activeElement?.id==='f50Decision_'+which,which,{timeout:5000});
+   assert.equal(signoffPosts,before,'opening the NOTAM prompt never signs');
+   const recordReview=page.locator('#f50Decision_'+which+' [data-notam-review]');
+   await recordReview.click();
+   await page.waitForFunction(which=>missionNotamReviewed(which),which,{timeout:8000});
+   assert.equal(signoffPosts,before+1);
+  }
+  await page.evaluate(()=>showPlatformView('told'));
+  await page.locator('#toldOverall button').filter({hasText:'OBSTACLE NOTAM REVIEW REQUIRED'}).first().click({timeout:7000});
+  await page.waitForFunction(()=>document.activeElement?.id==='perfObs',null,{timeout:5000});
+  assert.equal(await page.locator('#perfObs').inputValue(),'','navigation cannot choose an obstacle disposition');
   await page.locator('#perfObs').selectOption('true');await page.getByText('Obstacle review recorded:',{exact:false}).waitFor();
   await page.evaluate(async()=>{departureObstacleReview.checked_at='2000-01-01';await evaluateTakeoff();saveCurrentDraft();await flushMissionSyncQueue();});
   assert.equal(await page.evaluate(()=>missionNotamReviewed('dep')&&missionNotamReviewed('dest')&&individualObstacleDisposition()),true,'all three reviews survive evaluation after weather is complete');
   assert.equal(await page.evaluate(()=>departureNotams.status==='CHECKED'&&departureObstacleReview.status==='FLAGGED'),true,'both assessments recovered together');
   assert.equal(await page.locator('#fobVerified').isChecked(),true);
   assert.equal(await page.locator('#toldOverall .told-attention-link').count(),0,'same-day synthetic trip has no remaining review gates');
+  // A real saved draft reaches the account-specific mail status without launching another app.
+  await page.evaluate(async()=>{await syncMissionBeforeReview();await shareEditableCurrentTrip();});
+  await page.locator('#missionEmailDialog').waitFor({timeout:5000});
+  await page.waitForFunction(()=>document.getElementById('missionEmailStatus')?.textContent.includes('disabled in Preview'),null,{timeout:6000});
+  assert(await page.locator('#missionEmailSend').isDisabled());
+  await page.locator('#missionEmailClose').click();
   // Routine refresh and a full browser reload must retain current reviews.
   await page.evaluate(async()=>{await refreshToldOperationalData();saveCurrentDraft();await flushMissionSyncQueue();});await page.waitForLoadState('networkidle');
   assert.equal(await page.locator('#depWxSourceBadge').innerText(),'MANUAL','routine refresh preserves controlling pilot-entered weather');
@@ -330,7 +377,7 @@ const root=path.resolve(__dirname,'..');
    const copilotContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
    await copilotContext.route('**/*',mockOperations);
    assert.equal((await copilotContext.request.post(base+'/api/auth/login',{data:{email:'copilot@flightops.invalid',password:pilotPassword}})).status(),200);
-   const copilot=await copilotContext.newPage();await copilot.goto(base+'/?foreflightMission='+encodeURIComponent(mid));
+   const copilot=await copilotContext.newPage();await copilot.goto(base+'/?crewMission='+encodeURIComponent(mid));
    await copilot.waitForFunction(mid=>window.currentMissionMeta?.server_mission_id===mid,mid);await copilot.waitForLoadState('networkidle');
    assert.equal(await copilot.locator('#depWxSourceBadge').innerText(),'MANUAL','co-pilot gets current-day saved manual inputs, not just a label');
    assert.equal(await copilot.evaluate(()=>missionNotamReviewed('dep')),true,'shared gate remains closed for the authorized co-pilot');

@@ -9,11 +9,14 @@ const root=path.resolve(__dirname,'..');
 test('historical configured defaults reset per aircraft and legacy blanks preserve overrides',()=>{
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,{value:999,defaultValue:''});return elements.get(id);};
  const c=vm.createContext({$,console});
- vm.runInContext(fn('configuredMissionNumber')+fn('resetConfiguredMissionDefaults'),c);
+ vm.runInContext(fn('configuredMissionNumber')+fn('f9PassengerSeatIds')+fn('resetConfiguredMissionDefaults'),c);
  c.run=code=>vm.runInContext(code,c);
  c.run('resetConfiguredMissionDefaults("N33AP")');
  assert.equal($('captWt').value,190);assert.equal($('foWt').value,190);assert.equal($('taxiFuel').value,200);
+ $('f9mDepManualWxVerified').checked=true;
  c.run('resetConfiguredMissionDefaults("F900B")');
+ assert.equal($('f9mDepManualWxVerified').checked,false);
+ for(const id of ['f9wb_pax12','f9wb_bagrear','f9wb_bagdocs','f9mTotalBag'])assert.equal($(id).value,0);
  for(const id of ['f9mCaptainWt','f9mFOWt','f9wb_pilot','f9wb_copilot'])assert.equal($(id).value,170);
  for(const id of ['f9mTaxiFuel','f9wbTaxi'])assert.equal($(id).value,200);
  for(const input of [null,undefined,'',' ',NaN,-1])assert.equal(c.run(`configuredMissionNumber(${input===undefined?'undefined':JSON.stringify(input)},190)`),190);
@@ -231,4 +234,167 @@ test('shared fuel checks restore recorded crew state only for matching saved inp
  $('fuel').value='9000';c.state.trip_date='2026-12-05';run(true);assert(!$('fobVerified').checked);
  c.state={trip_date:'2026-12-06',f900b:{fob_lb:15000,fob_verified:true}};$('f9mFOB').value='15000';run(true);assert($('f9mFOBVerified').checked);
  c.state.f900b.fob_verified=false;run(true);assert(!$('f9mFOBVerified').checked,'an unchecked source never turns into a verification');
+});
+
+test('effective manual wind, runway and manual performance remain controlling while display-only values do not',()=>{
+ const {planKey,contextKey}=require('../public/review-basis');
+ const state={aircraft:'N33AP',performance_mode:'LIVE',what_if:{oat:10},manual_weather:{dep:{mode:'MANUAL',applied:true}},offline_mission_package:{data:{departure:{metar:{manual:true,wind_kt:8},runways:[{runway_id:'12',length_ft:7000,wind_components:{headwind_kt:10}}]}}}};
+ const refresh=structuredClone(state);refresh.what_if.oat=15;refresh.offline_mission_package.data.departure.runways[0].wind_components.headwind_kt=3;
+ assert.equal(planKey({state}),planKey({state:refresh}));
+ const key=fuel=>contextKey({operating_inputs:state,inputs:{fuel}});
+ assert.equal(key('09000'),key('9000'));assert.notEqual(key(''),key('0'));assert.notEqual(key('9000'),key('9001'));
+ refresh.offline_mission_package.data.departure.metar.wind_kt=9;
+ assert.notEqual(planKey({state}),planKey({state:refresh}));
+ refresh.offline_mission_package.data.departure.metar.wind_kt=8;
+ refresh.performance_mode=state.performance_mode='MANUAL';assert.notEqual(planKey({state}),planKey({state:refresh}));
+});
+
+test('runway subjects include padded suffixes, spaced pairs and ICAO E field, without closing a crossing runway',()=>{
+ const c=vm.createContext({});
+ for(const name of ['normRunwayId','selectedRunwayMention','notamOperationalBody','runwayIdsFromSubject','explicitSelectedRunwayClosure','explicitSelectedRunwayRestriction','parseRunwayClosureFromNotams'])vm.runInContext(fn(name),c);
+ for(const [raw,id,status] of [
+  ['!BPT 12/001 BPT RWY 09L/27R CLSD','9L','CLOSED'],['RWY 12 / 30 CLSD','30','CLOSED'],
+  ['!KBPT RWY 12/30 CLSD','12','CLOSED'],['RWY 12/30 CLOSED','12','CLOSED'],
+  ['TWY Z CLSD. RWY 12/30 CLSD','12','CLOSED'],['!KBPT AD AP CLSD','12','CLOSED'],
+  ['A1111/26 NOTAMN Q) SOME DATA E) RWY 12/30 CLSD','12','CLOSED'],
+  ['RWY 09L/27R LDA 4500FT','09L','RESTRICTED'],
+  ['!BPT 12/001 BPT RWY 12/30 AND 16/34 CLSD','16','CLOSED'],
+  ['RWYS 12/30, 16/34 CLSD','34','CLOSED'],['RUNWAYS 12/30 AND 16/34 CLOSED','34','CLOSED'],
+  ['TWY Z CLSD RWY 16/34 CLSD','16','CLOSED'],['TWY Z CLSD RWY 16/34 CLSD','12','OPEN'],
+  ['RWY 12/30 CLSD. RWY 16/34 RSTR','16','RESTRICTED'],
+  ['TWY E BTN TWY D AND RWY 12/30 CLSD','30','OPEN'],['RWY 09L/27R CLSD','9R','OPEN']
+ ])assert.equal(c.parseRunwayClosureFromNotams([{raw}],id).state,status,raw);
+ const parse=(...items)=>c.parseRunwayClosureFromNotams(items.map(raw=>({raw})),'16');
+ assert.equal(parse('RWY 16 LDA 6200FT TORA 4400FT').usable,4400);
+ assert.equal(parse('RWY 16 RSTR','RWY 16 TORA 6000FT').usable,null);
+ assert.equal(parse('RWY 16 TORA 6000FT','RWY 16 RSTR').usable,null);
+ assert.equal(parse('RWY 16 RSTR. RWY 16 TORA 6000FT').usable,null);
+ assert.equal(parse('RWY 16 RSTR','RWY 16 CLSD').state,'CLOSED');
+});
+test('F50 recalculation cannot mask even a fractional BFL overrun',()=>{
+ const d=require('./helpers/f50-gate-harness.cjs').device({});
+ const original=d.ctx.autoTO;
+ d.ctx.autoTO=()=>({...original(),bfl:7002.1});
+ d.run('syncTakeoffSection()');
+ assert.match(d.$('toStatus').textContent,/NO-GO.*BFL/);
+ assert.equal(d.$('toStatus').className,'bad');
+});
+test('900B distance alone cannot turn a takeoff no-go or locked landing into a pass',()=>{
+ const elements={};const $=id=>elements[id]??={textContent:'FIELD PASS • CLIMB VALUE DISPLAYED'};
+ const c=vm.createContext({$,selectedRunwayObj:()=>({length_ft:8000}),departureNotams:{runway_state:'OPEN'},currentNotams:{runway_state:'OPEN'},f9DistanceFromText:()=>5000,
+  f9Put(){},f9Fmt:()=>'',formatVspeed:()=>'',f9Status:(id,value)=>{$(id).textContent=value;}});
+ vm.runInContext(fn('f9RunwayPerformanceGate')+fn('renderF900BLanding'),c);
+ assert.equal(c.f9RunwayPerformanceGate().ok,true);
+ $('f9ToStatus').textContent='NO-GO • BFL EXCEEDS RUNWAY';
+ assert.equal(c.f9RunwayPerformanceGate().toOK,false);
+ $('f9ToStatus').textContent='FIELD PASS';
+ const result=c.renderF900BLanding('f9Ldg',{source_locked:true,weight:32000,runway:8000,vref_kt:115,landing_distance_ft:2200},1);
+ assert.match(result.status,/SOURCE LOCKED/);
+ assert.equal(c.f9RunwayPerformanceGate().ldgOK,false);
+});
+
+test('900B restore respects actual changes to wind, slope and report while tolerating zero formatting',()=>{
+ const basis=require('../public/review-basis');
+ const fields={f9mDep:{value:'KBPT'},f9mToWind:{value:'0.0'},f9mToSlope:{value:'0.00'}};
+ const point={icao:'KBPT',metar:{wind_kt:5,temp:15}};
+ const state={dep:'KBPT',dep_runway_id:'12',f900b:{takeoff_wind_kt:'0',takeoff_slope_pct:'0.00'},offline_mission_package:{data:{departure:point}}};
+ const variant=structuredClone(state);variant.f900b.takeoff_wind_kt='0.0';
+ assert.equal(basis.contextKey({operating_inputs:state}),basis.contextKey({operating_inputs:variant}));
+ const c=vm.createContext({$:id=>fields[id],missionData:{departure:structuredClone(point)},cleanICAO:x=>x,KUSAReviewBasis:basis,selectedRunwayObj:()=>({runway_id:'12'})});
+ vm.runInContext(fn('f9ResumeRunwayInputs'),c);
+ state.f900b.takeoff_wind_kt='-3';state.f900b.takeoff_slope_pct='1.2';
+ assert.notEqual(basis.contextKey({operating_inputs:state}),basis.contextKey({operating_inputs:variant}));
+ assert.match(c.f9ResumeRunwayInputs(state),/Restored/);
+ assert.equal(fields.f9mToWind.value,'-3');assert.equal(fields.f9mToSlope.value,'1.2');
+ fields.f9mToWind.value='8';c.missionData.departure.metar.wind_kt=8;
+ assert.match(c.f9ResumeRunwayInputs(state),/changed/);
+ assert.equal(fields.f9mToWind.value,'8');
+});
+
+test('a server-confirmed review and exhausted local storage must not be described as a failed signoff',async()=>{
+ const context={mission_id:'local',runway:'12'},record={id:'local',server_mission_id:'m',server_revision:7};
+ const signoff={kind:'departure_notam',user_id:'p',revision:7,outcome:'reviewed_no_conflict',context};
+ const c=vm.createContext({window:{currentMissionMeta:{id:'local'}},navigator:{onLine:true},cloudSyncUser:{id:'p'},ensureCloudSyncUser:async()=>{},
+   syncMissionBeforeReview:async()=>record,missionNotamContext:()=>context,reviewContextKey:JSON.stringify,findLocalMissionRecord:()=>record,
+   fetch:async()=>({ok:true,json:async()=>({mission:{id:'m',revision:7,signoffs:[signoff]}})}),
+   updateLocalMissionRecord(){throw Object.assign(new Error('full'),{name:'QuotaExceededError'});}});
+ const source=fs.readFileSync(path.join(root,'public/mission-review.js'),'utf8');
+ vm.runInContext(source.slice(source.indexOf('async function recordIndividualSignoff('),source.indexOf('async function syncMissionBeforeReview('))+
+   source.slice(source.indexOf('function reviewSaveError('),source.indexOf('async function recordMissionPilotReview(')),c);
+ await assert.rejects(c.recordIndividualSignoff(signoff.kind,signoff.outcome,context),error=>{
+  assert.match(c.reviewSaveError(error.message,'Review'),/^Saved on the server\./);
+  return true;
+ });
+ assert.equal(c.window.currentMissionMeta.reviewCacheFull,true);
+ assert.match(c.reviewSaveError('network unavailable','Review'),/^Review not recorded/);
+});
+
+test('900B TOLD directs negative margins to visible runway selectors and identifies a stale weather station',()=>{
+ const elements={},$=id=>elements[id]??={textContent:'PASS'};
+ const report={departure:{age:10},destination:{age:100}};
+ const c=vm.createContext({$,textOf:id=>$(id).textContent,missionData:report,weatherMissingFields:()=>[],f9MetarAgeMinutes:p=>p.age,
+   f9RunwayPerformanceGate:()=>({toOK:false,ldgOK:false,retOK:true}),renderToldAttentionIssues:items=>{c.items=items;}});
+ vm.runInContext(fn('renderF9ToldAttentionIssues'),c);
+ $('f9GateRunwayPerf').textContent='CHECK';$('f9GateWx').textContent='CHECK';
+ $('f9ToStatus').textContent='NO-GO • BFL EXCEEDS RUNWAY';
+ $('f9LdgStatus').textContent='NO-GO • REQUIRED DISTANCE EXCEEDS RUNWAY';
+ c.renderF9ToldAttentionIssues();
+ assert.deepEqual(Array.from(c.items.filter(x=>x.severity==='bad'),x=>x.focus),['f9mDepRunway','f9mDestRunway']);
+ assert.deepEqual(Array.from(c.items.filter(x=>x.weatherStation),x=>x.weatherStation),['dest']);
+ $('f9GateFOB').textContent='CHECK';$('f9mFOB').value='3000';$('f9mMissionFuel').value='3000';$('f9mTaxiFuel').value='200';
+ c.renderF9ToldAttentionIssues();
+ assert.equal(c.items[0].focus,'f9mMissionFuel');assert.equal(c.items[0].severity,'bad');
+});
+
+test('resume replaces the pending partial save with a final snapshot and promptly syncs only when online',()=>{
+ for(const onLine of [true,false]){
+  const calls=[];
+  const c=vm.createContext({navigator:{onLine},draftSaveTimer:42,clearTimeout:id=>calls.push(id),saveCurrentDraft:()=>calls.push('saved'),flushMissionSyncQueue:()=>calls.push('flush')});
+  vm.runInContext(fn('saveResumedDraft'),c);c.saveResumedDraft();
+  assert.deepEqual(calls,onLine?[42,'saved','flush']:[42,'saved']);
+  assert.equal(c.draftSaveTimer,null);
+ }
+});
+
+test('scope only the signed runway review, never the shared plan or mission-level review',()=>{
+ const {reviewPlanKey,planKey,contextKey}=require('../public/review-basis');
+ const point=icao=>({icao,metar:{icao,wind_kt:5,dewpoint_c:7,temp_c:18},runways:[{runway_id:'12',length_ft:7200,wind_components:{headwind_kt:5}}]});
+ const a={state:{aircraft:'N33AP',dep:'KBPT',dest:'KDAL',fob_lb:9000,trip_date:'2026-12-22',
+  manual_weather:{dep:{mode:'LIVE',applied:false,note:'old manual entry',manual_values:{oat:32}}},
+  offline_mission_package:{data:{departure:point('KBPT'),destination:point('KDAL'),alternate:point('KACT')}}}};
+ const b=structuredClone(a),data=b.state.offline_mission_package.data;
+ b.state.manual_weather.dep.note='';b.state.manual_weather.dep.manual_values=null;
+ data.alternate.metar.dewpoint_c=8;
+ const signed=(p,k)=>contextKey({operating_inputs:p.state,items:[{raw:'RWY 12 LIGHT U/S'}]},k);
+ const check=(k,equal)=>{
+  assert.equal(reviewPlanKey(a,k)===reviewPlanKey(b,k),equal,k+' (server)');
+  assert.equal(signed(a,k)===signed(b,k),equal,k+' (browser)');
+ };
+ assert.notEqual(planKey(a),planKey(b),'full conflict check retains the report');
+ check('pilot_review',false);check('departure_notam',true);check('destination_notam',true);
+ data.destination.metar.wind_kt=12;data.destination.runways[0].wind_components.headwind_kt=10;
+ check('destination_notam',false);check('departure_notam',true);check('obstacle_review',true);
+ data.departure.metar.wind_kt=9;
+ check('obstacle_review',false);check('departure_notam',false);
+ data.departure.metar.wind_kt=5;
+ for(const key of ['fob_lb','trip_date','dep','takeoff_config','seat_assignments']){
+  const edited=structuredClone(b);edited.state[key]='changed';
+  assert.notEqual(reviewPlanKey(edited,'departure_notam'),reviewPlanKey(a,'departure_notam'),key);
+ }
+ data.departure.metar.manual=true;
+ check('departure_notam',false);
+});
+
+test('separate trips started in the same millisecond have independent sync identities',()=>{
+ const ids=new Set();
+ for(let device=0;device<2;device++){
+  const c=vm.createContext({crypto,Date:{now:()=>1797984000000}});
+  vm.runInContext(fn('newMissionId'),c);
+  for(let i=0;i<10;i++){
+   const id=c.newMissionId();
+   assert.match(id,/^M-[A-Z0-9-]+$/);
+   assert(id.length<=200&&!ids.has(id),'a new trip must not be treated as another trip’s upload retry');
+   ids.add(id);
+  }
+ }
 });
