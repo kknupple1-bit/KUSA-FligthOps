@@ -1,8 +1,8 @@
 'use strict';
 const crypto=require('node:crypto');
 const {createMailer,ORIGIN,validMissionEmail}=require('./scripts/invitation-mail.cjs');
-const {planKey}=require('./public/review-basis');
-const reviewBasis=payload=>crypto.createHash('sha256').update(planKey(payload)).digest('hex');
+const {reviewPlanKey}=require('./public/review-basis');
+const reviewBasis=(payload,kind)=>crypto.createHash('sha256').update(reviewPlanKey(payload,kind)).digest('hex');
 
 // Aircraft assignment, rather than creator identity, controls mission visibility.
 module.exports = function installMissions(app, {db, requireAuth, id, isoNow, missionMailer=createMailer()}) {
@@ -28,19 +28,22 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow, mis
     value.local_mission_id=value.payload.local_mission_id||null;
     value.registration=db.prepare('SELECT registration FROM aircraft WHERE id=?').get(row.aircraft_id).registration;
     value.scope='aircraft';value.permissions=permissions(user,row);
-    const basis=reviewBasis(value.payload);
+    const currentBasis=new Map();
     const historicalBasis=new Map();
     function validReviewBasis(signoff,context){
+      const kind=signoff.kind,key=signoff.revision+':'+kind;
+      if(!currentBasis.has(kind))currentBasis.set(kind,reviewBasis(value.payload,kind));
+      const basis=currentBasis.get(kind);
       if(context._plan_basis===basis)return true;
       // Re-evaluate authenticated, server-stamped legacy reviews against their
       // immutable revision when canonical metadata rules improve. No signoff is
       // invented, copied to a different pilot, or detached from its original plan.
       if(!/^[a-f0-9]{64}$/.test(context._plan_basis||''))return false;
-      if(!historicalBasis.has(signoff.revision)){
+      if(!historicalBasis.has(key)){
         const original=db.prepare('SELECT payload_json FROM mission_revisions WHERE mission_id=? AND revision=?').get(row.id,signoff.revision);
-        historicalBasis.set(signoff.revision,original?reviewBasis(JSON.parse(original.payload_json)):null);
+        historicalBasis.set(key,original?reviewBasis(JSON.parse(original.payload_json),kind):null);
       }
-      return historicalBasis.get(signoff.revision)===basis;
+      return historicalBasis.get(key)===basis;
     }
     value.signoffs=db.prepare(`SELECT s.*,u.display_name FROM mission_signoffs s JOIN users u ON u.id=s.user_id WHERE mission_id=? ORDER BY created_at,id`).all(row.id).map(s=>{
       const context=JSON.parse(s.context_json);
@@ -247,7 +250,7 @@ module.exports = function installMissions(app, {db, requireAuth, id, isoNow, mis
     if(Buffer.byteLength(JSON.stringify(context),'utf8')>384*1024)
       return res.status(413).json({ok:false,error:'REVIEW_TOO_LARGE'});
     // Signer, timestamp and revision come from authenticated server state.
-    const trustedContext={...context,_plan_basis:reviewBasis(JSON.parse(row.payload_json))};
+    const trustedContext={...context,_plan_basis:reviewBasis(JSON.parse(row.payload_json),kind)};
     db.prepare('INSERT INTO mission_signoffs VALUES(?,?,?,?,?,?,?,?)').run(id('sig'),row.id,row.revision,req.flightopsSession.user_id,kind,outcome,JSON.stringify(trustedContext),isoNow());
     return reply(req,res,row,201);
   }));

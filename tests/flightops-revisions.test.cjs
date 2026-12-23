@@ -345,3 +345,32 @@ test('resume replaces the pending partial save with a final snapshot and promptl
   assert.equal(c.draftSaveTimer,null);
  }
 });
+
+test('scope only the signed runway review, never the shared plan or mission-level review',()=>{
+ const {reviewPlanKey,planKey,contextKey}=require('../public/review-basis');
+ const point=icao=>({icao,metar:{icao,wind_kt:5,dewpoint_c:7,temp_c:18},runways:[{runway_id:'12',length_ft:7200,wind_components:{headwind_kt:5}}]});
+ const a={state:{aircraft:'N33AP',dep:'KBPT',dest:'KDAL',fob_lb:9000,trip_date:'2026-12-22',
+  manual_weather:{dep:{mode:'LIVE',applied:false,note:'old manual entry',manual_values:{oat:32}}},
+  offline_mission_package:{data:{departure:point('KBPT'),destination:point('KDAL'),alternate:point('KACT')}}}};
+ const b=structuredClone(a),data=b.state.offline_mission_package.data;
+ b.state.manual_weather.dep.note='';b.state.manual_weather.dep.manual_values=null;
+ data.alternate.metar.dewpoint_c=8;
+ const signed=(p,k)=>contextKey({operating_inputs:p.state,items:[{raw:'RWY 12 LIGHT U/S'}]},k);
+ const check=(k,equal)=>{
+  assert.equal(reviewPlanKey(a,k)===reviewPlanKey(b,k),equal,k+' (server)');
+  assert.equal(signed(a,k)===signed(b,k),equal,k+' (browser)');
+ };
+ assert.notEqual(planKey(a),planKey(b),'full conflict check retains the report');
+ check('pilot_review',false);check('departure_notam',true);check('destination_notam',true);
+ data.destination.metar.wind_kt=12;data.destination.runways[0].wind_components.headwind_kt=10;
+ check('destination_notam',false);check('departure_notam',true);check('obstacle_review',true);
+ data.departure.metar.wind_kt=9;
+ check('obstacle_review',false);check('departure_notam',false);
+ data.departure.metar.wind_kt=5;
+ for(const key of ['fob_lb','trip_date','dep','takeoff_config','seat_assignments']){
+  const edited=structuredClone(b);edited.state[key]='changed';
+  assert.notEqual(reviewPlanKey(edited,'departure_notam'),reviewPlanKey(a,'departure_notam'),key);
+ }
+ data.departure.metar.manual=true;
+ check('departure_notam',false);
+});

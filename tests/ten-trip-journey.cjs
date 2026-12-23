@@ -15,7 +15,7 @@ const root=path.resolve(__dirname,'..');
   const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});assert.equal(login.status,200);
   const cookie=login.headers.get('set-cookie').split(';')[0].split('=');
   // All destinations, weather, runways, notices and accounts below are test fixtures.
-  // Interact with actual form controls. In-page evaluation only reads diagnostics.
+  // Use actual form controls. A test clock advances the six return scenarios by twenty minutes.
   const cases=[
    ['KBPT','KDTO',834,'three reviews and reload'],
    ['KDTO','KROG',390,'slow unchanged refresh'],
@@ -26,18 +26,25 @@ const root=path.resolve(__dirname,'..');
    ['KDAL','KIAH',834,'second device already open'],
    ['KIAH','KNEW',834,'900B reviews and reload'],
    ['KNEW','KBPT',390,'900B alternate runway and resume'],
-   ['KBPT','KMSY',390,'62 long obstacle notices']
+   ['KBPT','KMSY',390,'62 long obstacle notices'],
+   ['KBPT','KFTW',834,'20 min · unchanged'],
+   ['KFTW','KGLS',390,'20 min · alternate dewpoint only'],
+   ['KIAH','KAIZ',834,'20 min · new destination notice'],
+   ['KBPT','KHOU',390,'20 min · destination wind changed'],
+   ['KHOU','KIAH',834,'20 min · 900B unchanged'],
+   ['KIAH','KLFT',390,'20 min · 900B destination dewpoint only']
   ];
   const results=[];
   async function run([dep,dest,width,title],i){
-   const f9=i===8||i===9,ac=f9?'f9':'f50',mission=f9?'#f900bmissionView':'#opsView',overall=f9?'#f9ToldOverall':'#toldOverall';
+   const delayed=i>=11,f9=i===8||i===9||i>=15,ac=f9?'f9':'f50',mission=f9?'#f900bmissionView':'#opsView',overall=f9?'#f9ToldOverall':'#toldOverall';
    const result={i,dep,dest,width,title,problems:[]};results.push(result);
    let step='launch',requests=0,posts=[],refresh=false,failSave=i===6,changed=false;
-   const contexts=[],obstacle=[1,2,10].includes(i);
+   const contexts=[],obstacle=[1,2,10].includes(i)||delayed&&!f9;
    const issue=msg=>{if(!result.problems.includes(msg))result.problems.push(msg);};
-   const obsTime=new Date(Date.now()-120000).toISOString();
+   let later=false;const start=new Date();if(delayed)start.setUTCHours(14,0,0,0);
+   const obsTime=new Date(start.getTime()-120000).toISOString();
    const airport=icao=>({icao,airport:{ident:icao,name:'Synthetic '+icao,elevation_ft:0},pressure_altitude_ft:0,density_altitude_ft:0,temperature_c:15,oat_c:15,altimeter_inhg:29.92,
-    metar:{raw:icao+' 151200Z 00000KT 10SM CLR 15/10 A2992',obs_time:obsTime,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
+    metar:delayed?{icao,raw:icao+' SYNTHETIC',obs_time:later?new Date(Date.parse(obsTime)+1200000).toISOString():obsTime,temp_c:15,dewpoint_c:later&&(i===12&&icao==='KACT'||i===16&&icao===dest)?11:10,altimeter_hpa:1013.25,wind_dir:120,wind_kt:later&&i===14&&icao===dest?12:0}:{raw:icao+' 151200Z 00000KT 10SM CLR 15/10 A2992',obs_time:obsTime,temp:15,altim:1013.25,wdir:0,wspd:0},taf:{raw:''},
     runways:[{runway_id:'12/30',length_ft:10000,width_ft:150,heading:120,le_ident:'12',he_ident:'30',le_heading_degT:120,he_heading_degT:300,surface:'ASPH',wind_components:{headwind_kt:0,tailwind_kt:0,crosswind_kt:0}}]});
    function notices(icao){
     if(i===5&&icao===dest)return [{raw:'!BPT 12/001 BPT RWY 12/30 CLSD 2612200000-2612242359'}];
@@ -54,11 +61,11 @@ const root=path.resolve(__dirname,'..');
     await context.route('**/*',async route=>{
      const req=route.request(),u=new URL(req.url());if(u.origin!==base)return route.abort();
      const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
-     if(u.pathname==='/api/mission')return json({ok:true,departure:airport(dep),destination:airport(dest),alternate:null});
+     if(u.pathname==='/api/mission')return json({ok:true,departure:airport(dep),destination:airport(dest),alternate:delayed?airport("KACT"):null});
      if(u.pathname.startsWith('/api/airports/')){const ident=u.pathname.split('/').pop();return json({ok:true,airport:{ident,name:'Synthetic '+ident}});}
      if(u.pathname==='/api/notams'){
       requests++;if(refresh&&i===2)await delay(430);
-      return json({ok:true,source:'SYNTHETIC TEST',items:notices(u.searchParams.get('icao')),checked_at:new Date().toISOString()});
+      return json({ok:true,source:'SYNTHETIC TEST',items:notices(u.searchParams.get('icao')),checked_at:(delayed?new Date(start.getTime()+(later?1200000:0)):new Date()).toISOString()});
      }
      if(u.pathname.startsWith('/api/notams/'))return json({ok:true,connected:true,configured:true,authenticated:true,status:'ONLINE',source:'SYNTHETIC TEST'});
      if(u.pathname.endsWith('/signoffs')&&req.method()==='POST'){
@@ -70,7 +77,14 @@ const root=path.resolve(__dirname,'..');
     p.on('dialog',async d=>{issue('dialog '+d.message().slice(0,100));await d.dismiss();});
     p.on('pageerror',e=>issue('runtime '+e.message.slice(0,100)));
     p.on('response',r=>{if(r.url().endsWith('/signoffs'))posts.push(r.status());});
-    await p.goto(base);await p.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
+    if(delayed)await p.addInitScript(instant=>{
+     const NativeDate=Date,baseOffset=instant-NativeDate.now();
+     window.elapsedTestMinutes=0;
+     window.Date=class extends NativeDate{
+      constructor(...a){super(...(a.length?a:[NativeDate.now()+baseOffset+60000*window.elapsedTestMinutes]));}
+      static now(){return NativeDate.now()+baseOffset+60000*window.elapsedTestMinutes;}
+     };
+    },start.getTime());await p.goto(base);await p.waitForFunction(()=>typeof cloudSyncUser!=='undefined'&&cloudSyncUser?.id);
     return p;
    }
    const stable=async p=>{await p.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));await p.waitForTimeout(950);await p.waitForLoadState('networkidle',{timeout:20000});};
@@ -88,10 +102,72 @@ const root=path.resolve(__dirname,'..');
     const p=await device(width);
     step='new trip';await p.locator('#homeView button[onclick="openNewTripForm()"]').tap();
     await p.locator('#homeAircraft').selectOption(f9?'F900B':'N33AP');
-    for(const [id,value] of Object.entries({homeDep:dep,homeDest:dest,homeFOB:f9?'12000':'9000',homeMissionFuel:'3000'}))await p.locator('#'+id).fill(value);
+    for(const [id,value] of Object.entries({homeDep:dep,homeDest:dest,...(delayed?{homeAlt:'KACT'}:{}),homeFOB:f9?'12000':'9000',homeMissionFuel:'3000'}))await p.locator('#'+id).fill(value);
     await p.locator('#newtripView button[onclick="startNewTrip()"]').tap();await stable(p);
     result.loadPulls=requests;
     if(requests>2)issue('extra lookups on start');
+    if(delayed){
+     // No direct calls to signoff or evaluation code. Use the same visible
+     // review sequence and resume control as the pilot on the next visit.
+     const next=p.locator(mission+' .mission-review-next');
+     async function advance(id){
+      step='guided '+id;
+      const previous=posts.length;
+      await next.tap();
+      await p.waitForFunction(id=>document.activeElement?.id===id,id);
+      assert.equal(previous,posts.length,'navigation must never submit a review');
+     }
+     const fuelId=f9?'f9mFOBVerified':'fobVerified';
+     await advance(fuelId);
+     await p.locator('#'+fuelId).check();await p.waitForTimeout(900);
+     for(const which of ['dep','dest']){
+      await advance(ac+'Decision_'+which);
+      const button=p.locator('#'+ac+'Review_'+which+' [data-notam-review="'+which+'"]');
+      if(!await inView(button))issue('offscreen decision '+which);
+      await button.tap();
+      await p.waitForFunction(which=>missionNotamReviewed(which),which);
+      await p.waitForTimeout(420);
+     }
+     if(obstacle){
+      await advance('perfObs');
+      await p.locator('#perfObs').selectOption('true');
+      await p.waitForFunction(()=>individualObstacleDisposition()===true);
+     }
+     await back(p);await p.waitForTimeout(1000);
+     const snapshot=async()=>({...await state(p),...await p.evaluate(id=>({
+      gates:document.querySelector(id).innerText.slice(0,300),rev:findLocalMissionRecord(window.currentMissionMeta.id)?.server_revision,
+      saved:findLocalMissionRecord(window.currentMissionMeta.id)?.server_signoffs?.length,mid:window.currentMissionMeta.id
+     }),overall)});
+     const before=result.before=await snapshot();
+     assert(before.dep&&before.dest&&before.fuel&&(!obstacle||before.obs));
+     const count=posts.length;
+     step='save and close';
+     const view=f9?'#f900bView':'#toldView';
+     await p.locator(view+' .trip-primary').tap();
+     const resumeButton=p.locator('#resumeLastDraft');
+     await resumeButton.waitFor();
+     assert((await resumeButton.innerText()).includes(dep+' → '+dest));
+     later=true;changed=i===13;
+     await p.evaluate(()=>{window.elapsedTestMinutes=20;});
+     step='resume after 20 minutes';
+     await resumeButton.tap();await p.locator(mission).waitFor();await stable(p);
+     await back(p);await p.waitForTimeout(1000);
+     const after=result.after=await snapshot();
+     if(after.mid!==before.mid||after.saved!==before.saved||posts.length!==count)issue('draft or signoff history changed');
+     if(!after.fuel||after.sync!=='synced')issue('fuel or sync lost');
+     if(!after.dep||obstacle&&!after.obs)issue('unchanged departure review reopened');
+     if([13,14].includes(i)?after.dest:!after.dest)issue('wrong destination status');
+     if(![13,14].includes(i)&&/NOTAM REVIEW REQUIRED|FOB VERIFICATION REQUIRED/.test(after.gates))issue('stale TOLD warning');
+     if([13,14].includes(i)){
+      await warning(p,/DESTINATION .*NOTAM/).tap();
+      await p.waitForFunction(()=>document.activeElement?.id==='f50Decision_dest');
+      const note=await p.locator('#f50Review_dest [data-notam-review-note="dest"]').textContent();
+      assert.match(note,i===13?/notice list changed/i:/wind/i);
+      assert.equal(posts.length,count);
+     }
+     result.finished=true;
+     return;
+    }
     if(i===3||i===9){
      step='runway change';const sel=p.locator(f9?'#f9mDepRunway':'#depRunway');
      const index=await sel.evaluate(s=>[...s.options].findIndex(o=>o.value&&o.value!==s.value));
@@ -199,7 +275,7 @@ const root=path.resolve(__dirname,'..');
    finally{result.posts=posts;for(const c of contexts)await c.close();console.log('TRIP '+JSON.stringify(result));}
   }
   // Isolate each pair. A hung WebKit network process must not invalidate
-  // unrelated later trips. All ten results remain mandatory.
+  // unrelated later trips. Every case must finish with no issues.
   for(let i=0;i<cases.length;i+=2){
    browser=await webkit.launch({headless:true});
    await Promise.all(cases.slice(i,i+2).map((c,k)=>run(c,i+k+1)));

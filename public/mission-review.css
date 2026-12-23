@@ -121,3 +121,20 @@
 .crew-sync-line.warn{color:#ffd682!important}.crew-sync-line.bad{color:#ffacae!important}
 .crew-sync-line button{min-height:44px;width:auto!important;padding:8px 14px!important}
 .mission-review-progress[data-unsynced]{color:#ffd682}
+
+/* Keep the pending work and the way back together in both aircraft views. */
+.mission-review-progress.has-stop{color:#ffada1}
+.mission-review-nav button.mission-review-next:disabled{opacity:.75}
+button.trip-primary,#resumeLastDraft{
+ background:#11446b!important;border:1px solid #58b9ef!important;color:#fff!important;
+ border-radius:9px!important;min-height:46px;font-weight:750!important
+}
+#resumeLastDraft{display:block;margin:10px 0 5px;text-align:left;width:100%;line-height:1.35}
+#resumeLastDraft[hidden]{display:none!important}
+#lastDraftStatus{line-height:1.45}
+@media(max-width:520px){
+ .mission-review-nav{left:10px;right:10px;justify-content:space-between;gap:5px;padding:5px;max-width:none}
+ .mission-review-nav .mission-review-progress{min-width:50px;max-width:70px;font-size:12px;line-height:1.25}
+ .mission-review-nav button.mission-review-next{flex:1 1 46%;min-height:48px}
+ .mission-review-nav button.mission-told-float{flex:1 1 33%;min-height:48px}
+}

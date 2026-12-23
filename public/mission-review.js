@@ -138,12 +138,12 @@ function missionNotamContext(which){
   inputs:Object.fromEntries(['captWt','foWt','fuel','taxiFuel','missionFuel','toConfig','toAntiIce','toRunwayCondition','f9mCaptainWt','f9mFOWt','f9mFOB','f9mTaxiFuel','f9mMissionFuel','f9mToConfig','f9mToAI','f9mToSurface'].map(id=>[id,$(id)?.value])),
   ...(typeof KUSAReviewBasis!=='undefined'&&typeof captureCurrentPlanState==='function'?{operating_inputs:KUSAReviewBasis.stateInputs(window.currentMissionMeta?.aircraft==='F900B'?captureF900BPlanState({synchronize:false}):captureCurrentPlanState())}:{})};
 }
-function reviewContextKey(context){return typeof KUSAReviewBasis!=='undefined'?KUSAReviewBasis.contextKey(context):JSON.stringify(context);}
-function individualReviewKey(kind,context){return JSON.stringify([cloudSyncUser?.id,kind,reviewContextKey(context)]);}
+function reviewContextKey(context,kind){return typeof KUSAReviewBasis!=='undefined'?KUSAReviewBasis.contextKey(context,kind):JSON.stringify(context);}
+function individualReviewKey(kind,context){return JSON.stringify([cloudSyncUser?.id,kind,reviewContextKey(context,kind)]);}
 function currentIndividualReview(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id);
  const usable=review=>kind!=='obstacle_review'||review?.outcome==='conflict'||context.status==='CHECKED';
- const matches=review=>review&&usable(review)&&review.user_id===cloudSyncUser?.id&&review.kind===kind&&reviewContextKey(review.context||context)===reviewContextKey(context)&&
+ const matches=review=>review&&usable(review)&&review.user_id===cloudSyncUser?.id&&review.kind===kind&&reviewContextKey(review.context||context,kind)===reviewContextKey(context,kind)&&
   (review.revision===record?.server_revision||(review.valid_for_plan===true&&review.validated_revision===record?.server_revision));
  const server=(record?.server_signoffs||[]).filter(matches).at(-1);if(server)return server;
  const review=individualMissionReviews.get(individualReviewKey(kind,context));
@@ -153,7 +153,7 @@ function currentIndividualReview(kind,context){
 function currentCrewReview(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id),latest=new Map();
  for(const review of record?.server_signoffs||[]){
-  if(review.kind!==kind||reviewContextKey(review.context||{})!==reviewContextKey(context))continue;
+  if(review.kind!==kind||reviewContextKey(review.context||{},kind)!==reviewContextKey(context,kind))continue;
   if(review.revision!==record.server_revision&&!(review.valid_for_plan===true&&review.validated_revision===record.server_revision))continue;
   if(kind==='obstacle_review'&&review.outcome!=='conflict'&&context.status!=='CHECKED')continue;
   latest.set(review.user_id,review);
@@ -168,16 +168,23 @@ function previousReviewNotice(kind,context){
  const priorInput=prior.context||{},current=context||missionNotamContext(kind==='destination_notam'?'dest':'dep');
  const read=(obj,fields)=>reviewContextKey(Object.fromEntries(fields.map(field=>[field,obj[field]])));
  const changed=fields=>read(priorInput,fields)!==read(current,fields);
+ const side=kind==='destination_notam'?'destination':'departure';
+ const point=c=>c.operating_inputs?.offline_mission_package?.data?.[side];
+ const met=c=>point(c)?.metar||{};
+ const metChanged=keys=>keys.some(k=>(met(priorInput)[k]??null)!==(met(current)[k]??null));
  const reason=changed(['airport','runway'])?'The airport or selected runway changed.':
   changed(['items','obstacle_items'])?'The notice list changed.':
   changed(['runway_state','usable_length_ft'])?'The runway assessment changed.':
+  metChanged(['wind_kt','wind_dir','wind_gust_kt','wdir','wspd'])?'The '+side+' wind changed.':
+  metChanged(['temp_c','temp','temperature'])?'The '+side+' temperature changed.':
+  point(priorInput)?.pressure_altitude_ft!==point(current)?.pressure_altitude_ft?'The '+side+' pressure altitude changed.':
   changed(['inputs','operating_inputs'])?'The flight plan or weather inputs changed.':'The previous review does not cover this revision.';
  return 'Previous review remains in history. '+reason+' Review the current information again. ';
 }
 function missionCrewReviewNotice(kind,context){
  const record=findLocalMissionRecord(window.currentMissionMeta?.id),latest=new Map();
  for(const s of record?.server_signoffs||[]){
-  if(s.user_id===cloudSyncUser?.id||s.kind!==kind||reviewContextKey(s.context||{})!==reviewContextKey(context))continue;
+  if(s.user_id===cloudSyncUser?.id||s.kind!==kind||reviewContextKey(s.context||{},kind)!==reviewContextKey(context,kind))continue;
   if(s.revision!==record.server_revision&&!(s.valid_for_plan===true&&s.validated_revision===record.server_revision))continue;
   latest.set(s.user_id,s);
  }
@@ -200,7 +207,7 @@ async function recordIndividualSignoff(kind,outcome,context){
  const response=await fetch(`/api/missions/${encodeURIComponent(record.server_mission_id)}/signoffs`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({expected_revision:record.server_revision,kind,outcome,context})});
  const body=await response.json();
- if(!response.ok)throw new Error(response.status===413?'The notice set exceeds the size limit. No review was saved.':body.error==='REVISION_CONFLICT'?'This draft changed on another device. Refresh Flight Plans and check the new revision.':body.error||'Review could not be recorded');
+ if(!response.ok)throw new Error(response.status===413?'The notice set exceeds the size limit. No review was saved.':body.error==='REVISION_CONFLICT'?'This draft changed on another device. Open Flight Plans to check the newer revision.':body.error||'Review could not be recorded');
  if(reviewContextKey(context)!==reviewContextKey(kind==='pilot_review'?missionPilotContext():missionNotamContext(kind==='destination_notam'?'dest':'dep')))throw new Error('Mission data or runway changed. Review the current plan again.');
  const latest=findLocalMissionRecord(record.id);
  if(!latest||latest.server_mission_id!==body.mission.id||latest.server_revision!==body.mission.revision){
@@ -228,7 +235,7 @@ async function recordIndividualSignoff(kind,outcome,context){
 async function syncMissionBeforeReview(){
  if(typeof pendingTripDateChange==='function'&&pendingTripDateChange())throw new Error('Your trip date has an unsaved edit. In Mission Setup, Apply Date saves the edit; Cancel keeps the saved date. Then record your review again.');
  const missionId=window.currentMissionMeta?.id;if(!missionId)throw new Error('Open a saved mission before recording review.');
- saveCurrentDraft();
+ if(saveCurrentDraft()===false)throw new Error('A newer draft was saved in another tab. Reopen from Flight Plans before signing.');
  for(let pass=0;pass<3;pass++){
   const busy=typeof missionSyncInFlight!=='undefined'&&!!missionSyncInFlight;
   const before=JSON.stringify(getMissionSyncQueue().filter(item=>item.local_id===missionId));
@@ -329,8 +336,11 @@ function installMissionGateReviews(){
   const gates=[...card.querySelector('.canonical-perf-source').children];
   const group=document.createElement('div');group.className='mission-gate-reviews';
   card.querySelector('.canonical-perf-source').after(group);
-  const sign=document.createElement('button');sign.type='button';sign.textContent='Record my mission review';sign.addEventListener('click',recordMissionPilotReview);group.append(sign);
-  const history=document.createElement('button');history.type='button';history.textContent='View pilot review history';history.addEventListener('click',showMissionReviewHistory);group.append(history);
+  const sign=document.createElement('button');sign.type='button';sign.textContent='Log a separate mission review';sign.addEventListener('click',recordMissionPilotReview);const log=document.createElement('details'),caption=document.createElement('summary');
+  caption.textContent='Pilot history and optional mission log';
+  const explain=document.createElement('p');explain.textContent='Logging the mission does not clear individual runway or obstacle reviews.';
+  log.append(caption,explain,sign);group.append(log);
+  const history=document.createElement('button');history.type='button';history.textContent='View pilot review history';history.addEventListener('click',showMissionReviewHistory);log.append(history);
   const sources=aircraft==='f50'?['Falcon 50-4 AFMS / DTM813 takeoff source package','Falcon 50 DTM813 landing source package']:['Falcon 900B QRH1 Rev02 + DTM9823 takeoff source package','Falcon 900B QRH1 landing source package'];
   ['takeoff','landing','dep','dest'].forEach((kind,index)=>{
    const gate=gates[index],title=gate.querySelector('.small').textContent;

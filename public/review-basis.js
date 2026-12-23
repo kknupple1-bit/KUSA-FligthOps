@@ -38,11 +38,42 @@
  }
  function noticeInputs(items){return (items||[]).map(item=>{const result=clone(item);delete result.checked_at;delete result.retrieved_at;return canonical(result);}).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));}
 
- function contextInputs(context){
+ // Preserve the complete draft, conflict comparison, and the original signed
+ // evidence. Limit only runway and departure obstacle review comparisons.
+ function reviewStateInputs(state,kind){
+  const s=stateInputs(state);
+  const station=kind==='destination_notam'?'destination':
+    (kind==='departure_notam'||kind==='obstacle_review')?'departure':null;
+  if(!station)return s;
+  const data=s.offline_mission_package?.data;
+  for(const [which,side] of [['dep','departure'],['dest','destination'],['alt','alternate']]){
+   const point=data?.[side],w=s.manual_weather?.[which];
+   if(!point?.metar||point.metar.manual||w?.applied||w?.mode==='MANUAL')continue;
+   if(w?.mode==='LIVE'&&w.applied===false){delete w.manual_values;delete w.note;}
+   // Dewpoint by itself is not an input to these runway or obstacle checks.
+   // The full observation stays available in weather and the draft.
+   delete point.metar.dewpoint_c;
+   if(side===station)continue;
+   // Keep station identity, runway geometry and every unknown field. Do not
+   // carry a review across manual source changes or missing observations.
+   for(const k of ['temp_c','wind_dir','wind_kt','wind_gust_kt','visibility_sm','altimeter_hpa','flight_category','wx','clouds']){
+     if(point.metar[k]!=null)point.metar[k]='reported';
+   }
+   for(const k of ['pressure_altitude_ft','density_altitude_ft','altimeter_inhg'])if(Number.isFinite(point[k]))point[k]='reported';
+   if(Array.isArray(point.runways))for(const r of point.runways)if(r?.wind_components)delete r.wind_components;
+  }
+  return canonical(s);
+ }
+ function reviewPlanKey(payload,kind){
+  const p=clone(payload);
+  if(p.state)p.state=reviewStateInputs(p.state,kind);
+  return planKey(p);
+ }
+ function contextInputs(context,kind){
   const c=clone(context);delete c.checked_at;delete c._plan_basis;
   for(const key of ['items','obstacle_items'])if(Array.isArray(c[key]))c[key]=noticeInputs(c[key]);
   if(c.operating_inputs){
-    c.operating_inputs=stateInputs(c.operating_inputs);
+    c.operating_inputs=reviewStateInputs(c.operating_inputs,kind);
     // Hidden controls for the other aircraft are device-local, not this plan.
     if(c.inputs){
      const f9=c.operating_inputs.aircraft==='F900B';
@@ -54,5 +85,5 @@
   if(c.departure)c.departure=contextInputs(c.departure);if(c.destination)c.destination=contextInputs(c.destination);
   return canonical(c);
  }
- return {stateInputs,planKey,contextKey:context=>JSON.stringify(contextInputs(context))};
+ return {stateInputs,planKey,reviewPlanKey,contextKey:(context,kind)=>JSON.stringify(contextInputs(context,kind))};
 });

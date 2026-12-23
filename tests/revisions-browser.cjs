@@ -81,6 +81,17 @@ const root=path.resolve(__dirname,'..');
   await page.evaluate(()=>{$('paxRequested').value=2;setPassengerCount();seatAssignments=[null,2,null,null,null,null,1,null,null];$('paxRequested').dispatchEvent(new Event('blur'));});
   assert.deepEqual(await page.evaluate(()=>seatAssignments),[null,2,null,null,null,null,1,null,null]);
   // A previous mission's overrides must never seed a new mission.
+  await page.evaluate(()=>{
+   $('perfInputMode').value='MANUAL';$('toRunwayCondition').value='WET';$('toConfig').value='SLATS';$('emerReturnBurn').value=2250;
+   $('f9mLdgMode').value='HYD1';$('f9mToAI').value='ON';$('f9mReturnBurn').value=1550;
+   resetMissionForNewTrip();
+  });
+  assert.deepEqual(await page.evaluate(()=>['perfInputMode','toRunwayCondition','toConfig','emerReturnBurn','f9mLdgMode','f9mToAI','f9mReturnBurn'].map(id=>$(id).value)),
+   ['LIVE','DRY','S20','500','NORMAL','OFF','500']);
+  await page.evaluate(()=>{$('homeAircraft').value='F900B';$('homeAircraft').dispatchEvent(new Event('change'));});
+  assert.deepEqual(await page.evaluate(()=>[$('homeFOB').max,$('homeMissionFuel').max]),['19165','19165']);
+  await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeAircraft').dispatchEvent(new Event('change'));});
+  assert.deepEqual(await page.evaluate(()=>[$('homeFOB').max,$('homeMissionFuel').max]),['15514','15514']);
   await page.evaluate(()=>{$('captWt').value=230;$('foWt').value=220;$('taxiFuel').value=500;resetMissionForNewTrip();});
   assert.deepEqual(await page.evaluate(()=>['captWt','foWt','taxiFuel'].map(id=>Number($(id).value))),[190,190,200]);
   await page.evaluate(()=>{$('homeAircraft').value='N33AP';$('homeDep').value='KBPT';$('homeDest').value='KDTO';$('homeFOB').value=9000;$('homeMissionFuel').value=3000;startNewTrip();});

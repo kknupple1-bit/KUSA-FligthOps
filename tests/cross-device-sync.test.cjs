@@ -317,3 +317,23 @@ test('late replies cannot roll back a same-revision crew conflict or reuse valid
  dev.run("updateLocalMissionRecord('local',{server_revision:5,server_signoffs:[]})");
  assert.deepEqual(dev.drafts()[0].server_signoffs,[],'new revision uses only its own server validation');
 });
+
+test('background saves never replace a newer visible tab or requeue a clean draft',()=>{
+ const dev=device('http://127.0.0.1','unused'),c=dev.context;
+ const code=html.slice(html.indexOf('function unchangedDraftInputs('),html.indexOf('function scheduleDraftSave(){'));
+ vm.runInContext(code,c);
+ const record={id:'tabs',server_mission_id:'shared',server_revision:5,server_sync_state:'synced',state:{fob_lb:8500,fob_verified:true},server_signoffs:[{id:'newer'}]};
+ dev.putDraft(record);
+ c.window.currentMissionMeta={id:'tabs',server_mission_id:'shared',server_revision:4};
+ const pending=new Map();c.sessionStorage={setItem:(k,v)=>pending.set(k,v)};
+ c.draftSaveTimer=null;c.draftRecord=()=>({id:'tabs',state:{fob_lb:9000,fob_verified:false}});
+ assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),false);
+ assert.deepEqual(dev.drafts()[0],record);assert.equal(dev.run('getMissionSyncQueue().length'),0);
+ assert.equal(JSON.parse(pending.get('kusaPendingDraft:tabs')).state.fob_lb,9000);
+ c.window.currentMissionMeta={id:'tabs',server_mission_id:'shared',server_revision:5};
+ c.draftRecord=()=>({id:'tabs',state:structuredClone(record.state)});
+ assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),true);
+ assert.equal(dev.run('getMissionSyncQueue().length'),0);
+ c.original=record;c.changed=structuredClone(record);c.changed.state.fob_verified=false;
+ assert.equal(dev.run('unchangedDraftInputs(original,changed)'),false,'a real change to FOB confirmation must be saved');
+});
