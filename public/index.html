@@ -1398,13 +1398,14 @@ canvas,svg,img{max-width:100%}
 </div>
 <div class="home-panel">
 <h3 style="margin-top:0">Draft Flight Plans</h3>
-<div class="small">Resume work that was not yet completed or archived.</div>
+<button type="button" id="resumeLastDraft" class="trip-primary" hidden></button>
+<div class="small" id="lastDraftStatus" role="status">Open the saved trip to keep your reviews.</div>
 <div style="margin-top:10px"><b id="homeDraftCount">0</b> available draft(s).</div>
 <button onclick="showPlatformView('archive')" style="margin-top:12px" type="button">Open Flight Plans</button>
 </div>
 <div class="home-panel">
 <h3 style="margin-top:0">Completed Flight Plans</h3>
-<div class="small">Review, share, duplicate, or reopen archived missions.</div>
+<div class="small">View a completed flight or use it as a new trip. Reviews stay with the original flight.</div>
 <div style="margin-top:10px"><b id="homeArchiveCount">0</b> completed flight plan(s).</div>
 <button onclick="showPlatformView('archive')" style="margin-top:12px" type="button">Open Archive</button>
 </div>
@@ -1431,7 +1432,7 @@ canvas,svg,img{max-width:100%}
 <div class="aircraft-select-card">
 <div class="home-panel">
 <label>Aircraft</label>
-<select id="homeAircraft">
+<select id="homeAircraft" onchange="setTripFuelLimits()">
 <option value="N33AP">N33AP — Falcon 50-4</option>
 <option value="F900B">N699BG — Falcon 900B</option>
 <option disabled="">Citation CJ3 — coming later</option>
@@ -1441,8 +1442,8 @@ canvas,svg,img{max-width:100%}
 </div>
 <div class="home-panel">
 <div class="small">Workflow</div>
-<b>New Trip → Mission → TOLD → Complete → Archive</b>
-<div class="small" style="margin-top:8px">Trip progress auto-saves as a local Draft until Complete &amp; Archive is selected.</div>
+<b>Enter trip → Review open items → View TOLD</b>
+<div class="small" style="margin-top:8px">Use Save &amp; close to come back later. Archive only when the trip is finished.</div>
 </div>
 </div>
 <div class="home-actions" style="margin-top:14px">
@@ -1490,7 +1491,7 @@ canvas,svg,img{max-width:100%}
 </nav>
 <div class="mission-actionbar">
 <button onclick="showPlatformView('home')" type="button">← Menu</button>
-<button onclick="completeMission()" type="button">Complete &amp; Archive Flight Plan</button>
+<button type="button" class="trip-primary" onclick="saveAndCloseTrip()">Save &amp; close</button>
 <span class="small" id="draftSaveStatus" style="align-self:center;margin-left:6px">Draft not started</span><span class="small warn" id="offlineMissionReadiness" style="align-self:center;margin-left:10px">NOT OFFLINE READY — LOAD / REFRESH MISSION ONLINE</span><span class="small warn" id="cloudSyncStatus" style="align-self:center;margin-left:10px">CLOUD SYNC PENDING</span>
 </div>
 <div class="card" id="missionSetupSection">
@@ -2277,6 +2278,7 @@ The chart shows the <b>takeoff CG point</b>, the actual modeled <b>CG path as fu
 <div class="told-stamp" id="toldDateTime">Generated —</div>
 </div>
 <div class="told-actions" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start">
+<button type="button" class="trip-primary" onclick="saveAndCloseTrip()">Save &amp; close</button>
 <button onclick="refreshToldOperationalData()" type="button">Refresh TOLD</button>
 <details class="told-action-menu" id="toldMoreMenu">
 <summary aria-label="More TOLD actions">⋯ More</summary>
@@ -2286,7 +2288,7 @@ The chart shows the <b>takeoff CG point</b>, the actual modeled <b>CG path as fu
 <button onclick="copyCurrentToldLink();closeToldMoreMenu()" type="button">Copy TOLD Link</button>
 <button onclick="emailCurrentMission();closeToldMoreMenu()" type="button">Email TOLD snapshot (mail app)</button>
 <button onclick="window.print();closeToldMoreMenu()" type="button">Print</button>
-<button onclick="completeMission();closeToldMoreMenu()" type="button">Complete &amp; Archive Flight Plan</button>
+<button onclick="completeMission();closeToldMoreMenu()" type="button">Finish &amp; archive trip</button>
 </div>
 </details>
 </div>
@@ -2534,7 +2536,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <button onclick="showPlatformView('home')" type="button">← Menu</button>
 <button onclick="showPlatformView('told')" type="button">Open TOLD</button>
 <button onclick="shareEditableCurrentTrip()" type="button">Share Editable Trip</button>
-<button onclick="completeMission()" type="button">Complete &amp; Archive Flight Plan</button>
+<button type="button" class="trip-primary" onclick="saveAndCloseTrip()">Save &amp; close</button>
 <span class="small" id="f9mDraftStatus" style="align-self:center;margin-left:6px">Falcon 900B mission planning</span>
 </div>
 <div class="card">
@@ -3016,11 +3018,11 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <div id="f900bView" style="display:none">
 <div class="f900b-shell">
 <div class="mission-actionbar told-actionbar">
-<button onclick="showPlatformView('home')" type="button">← Menu</button>
+<button type="button" class="trip-primary" onclick="saveAndCloseTrip()">Save &amp; close</button>
 <button onclick="showPlatformView('f900bmission')" type="button">Return to Mission</button>
 <button onclick="refreshToldOperationalData()" type="button">Refresh TOLD</button>
 <button onclick="shareEditableCurrentTrip()" type="button">Share Editable Trip</button>
-<button onclick="completeMission()" type="button">Complete &amp; Archive</button>
+<button onclick="completeMission()" type="button">Finish &amp; archive trip</button>
 </div>
 <div class="card">
 <div class="told-head">
@@ -4906,13 +4908,23 @@ function missionAttentionNavigate(targetId,focusId,aircraftCode,weatherStation){
  requestAnimationFrame(()=>requestAnimationFrame(go));
  updateReviewTrail();
 }
+function missionReviewPath(code){
+ const meta=window.currentMissionMeta;
+ const box=$(code==="F900B"?"f9ToldOverall":"toldOverall");
+ if(!meta?.id||meta.completed||code!==activeAircraftCode()||!box||box._missionId!==meta.id)return null;
+ const active=reviewTrip?.id===meta.id&&reviewTrip.code===code?reviewTrip:null;
+ const items=box._openItems||[],index=active?items.findIndex(item=>isActiveIssue(item,active)):-1;
+ const current=index>=0?items[index]:null;
+ const next=!current?items[0]:items.length>1?items[(index+1)%items.length]:null;
+ const saving=[...missionReviewRequests.values()].some(r=>r.state==="saving");
+ const loading=meta.restoringPlan||departureNotams.status==="CHECKING"||currentNotams.status==="CHECKING";
+ return {next,current,active,items,saving,loading,resume:!!meta.reopened_from_draft};
+}
 function nextMissionIssue(){
- const active=reviewTrip;
- if(!active||active.id!==window.currentMissionMeta?.id||active.code!==activeAircraftCode())return;
- const items=$(active.code==="F900B"?"f9ToldOverall":"toldOverall")._openItems||[];
- const i=items.findIndex(item=>isActiveIssue(item,active));
- const next=i<0?items[0]:items.length>1?items[(i+1)%items.length]:null;
- if(next)missionAttentionNavigate(next.target,next.focus,active.code,next.weatherStation);
+ const code=activeAircraftCode(),path=missionReviewPath(code);
+ if(!path||path.saving||path.loading||!path.next)return;
+ const {target,focus,weatherStation}=path.next;
+ missionAttentionNavigate(target,focus,code,weatherStation);
 }
 function isActiveIssue(item,active){
  return item.target===active.targetId&&item.focus===active.focusId&&item.weatherStation===active.weatherStation;
@@ -4921,15 +4933,18 @@ function updateReviewTrail(){
  for(const code of ["N33AP","F900B"]){
   const nav=$(missionViewForAircraft(code)+"View")?.querySelector(".mission-review-nav");
   if(!nav)continue;
-  const active=reviewTrip?.id===window.currentMissionMeta?.id&&reviewTrip?.code===code?reviewTrip:null;
-  const items=$(code==="F900B"?"f9ToldOverall":"toldOverall")._openItems||[];
-  const next=nav.querySelector(".mission-review-next"),progress=nav.querySelector(".mission-review-progress");
-  const busy=[...missionReviewRequests.values()].some(request=>request.state==="saving");
-  const count=items.length;
-  next.hidden=!active||!items.some(i=>!isActiveIssue(i,active));
-  next.disabled=busy;
-  progress.hidden=!active;
-  if(active)progress.textContent=busy?"Saving review…":count?count+" open":"Review TOLD";
+  const path=missionReviewPath(code),next=nav.querySelector(".mission-review-next"),progress=nav.querySelector(".mission-review-progress"),told=nav.querySelector(".mission-told-float");
+  const set=(el,str)=>{if(el&&el.textContent!==str)el.textContent=str;};
+  const count=path?.items.length||0,stop=path?.items.some(x=>x.severity==="bad");
+  set(told,path?.active?"← Back to TOLD":"View TOLD");
+  next.hidden=!path?.next;
+  next.disabled=!!(path?.saving||path?.loading);
+  set(next,path?.active?"Next open item →":path?.resume?"Continue review →":"Start review →");
+  progress.hidden=!path;
+  if(path&&!progress.dataset.unsynced){
+   progress.classList.toggle("has-stop",!!stop);
+   set(progress,path.saving?"Saving…":path.loading?"Checking…":count?count+" open"+(stop?" • STOP":""):"No open items");
+  }
  }
 }
 function setToldActionableStatus(el,targetId,focusId,aircraftCode){
@@ -4946,8 +4961,9 @@ function renderToldAttentionIssues(items,code="N33AP"){
  const box=$(code==="F900B"?"f9ToldOverall":"toldOverall");if(!box)return;
  const stop=items.filter(x=>x.severity==="bad").length;
  box._openItems=items;
+ box._missionId=window.currentMissionMeta?.id;
  // Preserve the focused action while calculations and review saves rerender.
- const key=JSON.stringify(items);
+ const key=JSON.stringify([box._missionId,items]);
  if(box._issueKey!==key){
   const focused=box.contains(document.activeElement),index=[...box.querySelectorAll("button")].indexOf(document.activeElement);
   box._issueKey=key;box.tabIndex=-1;
@@ -5072,7 +5088,7 @@ function refreshControls(){return [...document.querySelectorAll(REFRESH_CONTROL_
 function persistRefreshContext({saveDraft=false}={}){
  if(restoringRefreshContext)return;
  try{
-   if(saveDraft){clearTimeout(draftSaveTimer);saveCurrentDraft();}
+   if(saveDraft){clearTimeout(draftSaveTimer);saveCurrentDraft({onlyIfEdited:true});}
    const controls=Object.fromEntries(refreshControls().map(el=>[el.id,{value:el.value,checked:el.checked,
      options:el.tagName==="SELECT"&&/runway/i.test(el.id)?[...el.options].map(o=>({value:o.value,text:o.textContent})):undefined}]));
    const details=[...document.querySelectorAll('details')].map((el,index)=>[el.id||'@'+index,el.open]);
@@ -5241,7 +5257,20 @@ function getMissionDrafts(){
  try{return JSON.parse(localStorage.getItem("kusaFlightOpsDrafts")||"[]")}catch{return[]}
 }
 function saveMissionDrafts(arr){localStorage.setItem("kusaFlightOpsDrafts",JSON.stringify(arr));updateHomeDraftCount()}
-function updateHomeDraftCount(){const e=$("homeDraftCount");if(e)e.textContent=getMissionDrafts().length}
+function updateHomeDraftCount(){
+ const drafts=getMissionDrafts(),e=$("homeDraftCount");if(e)e.textContent=drafts.length;
+ const button=$("resumeLastDraft"),note=$("lastDraftStatus");if(!button||!note)return;
+ let wanted="";try{wanted=localStorage.getItem(OFFLINE_LAST_ACTIVE_KEY)||"";}catch{}
+ const rec=drafts.find(x=>x.id===wanted&&!x.completed&&!x.server_delete_pending);
+ const allowed=!!rec&&rec.server_permissions?.write!==false&&(!rec.server_access_user_id||rec.server_access_user_id===cloudSyncUser?.id);
+ button.hidden=!allowed;
+ if(!allowed){button.textContent="";button.onclick=null;note.textContent="Open the saved trip to keep your reviews.";return;}
+ const title="Resume "+rec.dep+" → "+rec.dest+" · "+(rec.trip_number||rec.trip_date||"Draft");
+ if(button.textContent!==title)button.textContent=title;
+ const status=rec.server_sync_state==="conflict"?"Changes need attention in Flight Plans.":!navigator.onLine?"Offline · saved on this device":rec.server_sync_state==="synced"?"Draft synced · notices refresh on resume":"Saved on this device · sync pending";
+ note.textContent=(rec.registration||aircraftDisplayLabel(rec.aircraft))+" · "+(rec.trip_date||"")+" · "+status;
+ button.onclick=()=>resumeDraftById(rec.id,button);
+}
 
 
 const MISSION_SYNC_QUEUE_KEY="kusaFlightOpsMissionSyncQueue:v1";
@@ -5346,14 +5375,14 @@ function displayCrewSync(){
  const meta=window.currentMissionMeta;
  if(!meta?.id||typeof document.querySelectorAll!=="function")return;
  const rec=findLocalMissionRecord(meta.id);
- const conflict=rec?.server_sync_state==="conflict";
+ const conflict=meta.staleDraft||rec?.server_sync_state==="conflict";
  const unauthorized=rec?.server_sync_state==="auth_required"||rec?.server_sync_state==="wrong_account"||
   (!!rec?.server_access_user_id&&rec.server_access_user_id!==cloudSyncUser?.id);
  const pending=!rec?.server_mission_id||rec.server_sync_state!=="synced"||getMissionSyncQueue().some(x=>x.local_id===meta.id);
  const failed=!!meta.crewCheckFailed;
  const issue=conflict||unauthorized||!navigator.onLine||failed;
  const verified=meta.crewCheckedRevision===rec?.server_revision&&meta.crewCheckedMission===rec?.server_mission_id&&!!meta.crewCheckedAt;
- const message=conflict?"Draft conflict. Local changes kept. Check Flight Plans before reviewing.":
+ const message=meta.staleDraft?"Newer trip saved in another tab. Reopen from Flight Plans before reviewing.":conflict?"Draft conflict. Local changes kept. Check Flight Plans before reviewing.":
   unauthorized?"Sign in again to check this crew’s reviews.":!navigator.onLine?"Offline. Showing this device’s saved reviews.":
   meta.reviewCacheFull?"Review saved on server. Storage full on this device. Free space and refresh Flight Plans.":
    failed?"Crew reviews could not be refreshed. Showing the last saved copy.":
@@ -5902,6 +5931,7 @@ async function restoreF900BFlightPlan(record,opts={}){
  if($("perfObs"))$("perfObs").value="";
  if(!record)return;
  const state=record.state||record;
+ resetMissionForNewTrip();
  applyF900BPlanState(state);
  manualWeather=manualWeatherForDraftResume(state,opts.fromDraft?(record.trip_date||state.trip_date):'');
  const newId=opts.newCopy?newMissionId():(record.id||newMissionId());
@@ -5935,13 +5965,35 @@ function saveResumedDraft(){
  saveCurrentDraft();
  if(navigator.onLine)void flushMissionSyncQueue();
 }
+function unchangedDraftInputs(a,b){
+ if(!a?.state||!b?.state||typeof KUSAReviewBasis==="undefined")return false;
+ const snapshot=rec=>{
+  const s=rec.state;
+  return KUSAReviewBasis.planKey({aircraft:rec.aircraft,trip_number:rec.trip_number,trip_date:rec.trip_date,leg_number:rec.leg_number,
+   dep:rec.dep,dest:rec.dest,alt:rec.alt,note:rec.note,state:s,
+   checks:[!!s.fob_verified,!!s.low_fuel_confirmed,!!s.f900b?.fob_verified]});
+ };
+ return snapshot(a)===snapshot(b);
+}
 function saveCurrentDraft(){
+ const options=arguments[0]||{};
  if(window.currentMissionMeta){
    const existing=findLocalMissionRecord(window.currentMissionMeta.id);
    if(existing?.server_delete_pending||isMissionDeleted(existing||window.currentMissionMeta)){detachDeletedMission(window.currentMissionMeta.id);return;}
  }
  let rec=draftRecord();if(!rec)return;
  const arr=getMissionDrafts(),ix=arr.findIndex(x=>x.id===rec.id),prior=ix>=0?arr[ix]:null;
+ const meta=window.currentMissionMeta;
+ if(prior?.server_mission_id&&meta?.server_mission_id&&
+   (prior.server_mission_id!==meta.server_mission_id||Number(prior.server_revision)>Number(meta.server_revision||0))){
+   // The visible form belongs to an earlier revision in a second tab.
+   // Never borrow a newer revision number to upload these stale fields.
+   meta.staleDraft=true;meta.crewCheckFailed=true;
+   try{sessionStorage.setItem("kusaPendingDraft:"+rec.id,JSON.stringify(rec));}catch{}
+   updateCloudSyncStatus("NEWER DRAFT SAVED IN ANOTHER TAB • REOPEN FROM FLIGHT PLANS","warn");
+   return false;
+ }
+ if(options.onlyIfEdited&&prior&&unchangedDraftInputs(prior,rec))return true;
  if(prior)["server_local_mission_id","server_aircraft_id","server_access_user_id","server_permissions","server_signoffs","server_mission_id","server_revision","server_owner_user_id","server_synced_at","server_sync_state","server_sync_error","server_current_revision"].forEach(k=>{if(prior[k]!=null&&rec[k]==null)rec[k]=prior[k]});
  if(rec.server_sync_state!=="conflict")rec.server_sync_state=navigator.onLine?"queued":"queued_offline";
  if(ix>=0)arr[ix]=rec;else arr.unshift(rec);
@@ -5953,6 +6005,7 @@ function saveCurrentDraft(){
  const txt=`Draft saved ${new Date(rec.updated_at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
  const e=$("draftSaveStatus");if(e)e.textContent=txt;const eb=$("draftSaveStatusBottom");if(eb)eb.textContent=txt;const f9=$("f9mDraftStatus");if(f9&&(window.currentMissionMeta?.aircraft==="F900B"))f9.textContent=txt;
  updateCloudSyncStatus();persistRefreshContext();
+ return true;
 }
 function scheduleDraftSave(){
  if(!window.currentMissionMeta||window.currentMissionMeta.completed)return;
@@ -5974,6 +6027,18 @@ function resetConfiguredMissionDefaults(aircraft){
  if($("perfObs"))$("perfObs").value="";
 }
 function resetMissionForNewTrip(){
+ // Restore the configured initial selections before applying this draft's values.
+ // A previous trip's hypothetical performance inputs are never live values.
+ for(const id of ["perfInputMode","toRunwayCondition","landRunwayCondition","toConfig","landConfig","toAntiIce","landAntiIce",
+   "f9mToConfig","f9mToAI","f9mToSurface","f9mLdgAI","f9mLdgFactor","f9mLdgMode","f9mHyd2Flaps","f9mHyd2Airbrake","f9mBothHydConfig",
+   "f9ToConfig","f9ToAI","f9ToSurface","f9LdgAI","f9LdgFactor","f9LdgMode","f9Hyd2Flaps","f9Hyd2Airbrake","f9BothHydConfig","f9EmerAI"]){
+  const field=$(id);if(field?.options)field.value=([...field.options].find(o=>o.defaultSelected)||field.options[0])?.value||"";
+ }
+ for(const id of ["emerReturnBurn","f9mReturnBurn","f9ReturnBurn","manualTOPA","manualTOTemp","manualTOWeight","manualTORwyLen"]){
+  const field=$(id);if(field)field.value=field.defaultValue;
+ }
+ if($("perfInputMode"))$("perfInputMode").value="LIVE";
+ departureObstacleReview={status:"NOT_CHECKED",airport:null,items:[],checked_at:null,message:"Load the current departure notices."};
  resetConfiguredMissionDefaults("N33AP");
  ["manualUsableLda","manualRunwayStatusOverride","manualNotamNote"].forEach(id=>{if($(id))$(id).value="";});
  passengers=[];seatAssignments=Array(9).fill(null);
@@ -5996,6 +6061,7 @@ function resetMissionForNewTrip(){
  ["sumDepRwy","sumDestRwy","toStatus","landStatus"].forEach(id=>{const e=$(id);if(e)e.textContent="—"});
  updateFOBVerifyLabel();
  if($("fallbackRunwaySelect"))populateFallbackRunwayOptions();
+ setPerformanceInputMode();
 }
 
 function selectFuelEntry(el){
@@ -6003,14 +6069,51 @@ function selectFuelEntry(el){
  requestAnimationFrame(()=>{try{el.select()}catch(e){}});
 }
 
+function setTripFuelLimits(){
+ const f9=$("homeAircraft").value==="F900B";
+ $("homeFOB").max=$(f9?"f9mFOB":"fuel").max;
+ $("homeMissionFuel").max=$(f9?"f9mMissionFuel":"missionFuel").max;
+}
 function clearNewTripForm(){
  ["homeDep","homeDest","homeAlt","homeTripNote"].forEach(id=>{if($(id))$(id).value=""});
  if($("homeTripDate"))$("homeTripDate").value=localISODate(new Date());
  if($("homeTripDateNote"))$("homeTripDateNote").textContent=`DEFAULT ${tripDateDisplay(localISODate(new Date()))}`;
- if($("homeFOB"))$("homeFOB").value="0000";
- if($("homeMissionFuel"))$("homeMissionFuel").value="0000";
+ setTripFuelLimits();
+ for(const id of ["homeFOB","homeMissionFuel"]){$(id).value="";$(id).placeholder="Enter lb";}
 }
 function openNewTripForm(){clearNewTripForm();showPlatformView("newtrip");}
+function saveAndCloseTrip(){
+ const meta=window.currentMissionMeta;if(!meta?.id||meta.completed)return showPlatformView("home");
+ if(pendingTripDateChange()){alert("Apply or cancel the trip date edit before closing.");return;}
+ if([...missionReviewRequests.values()].some(r=>r.state==="saving")){alert("A review is still saving. Wait for confirmation before closing.");return;}
+ try{
+  clearTimeout(draftSaveTimer);draftSaveTimer=null;
+  if(!saveCurrentDraft({onlyIfEdited:true})){
+   alert("A newer draft is open in another tab. Check Flight Plans before continuing. Your changes have not been uploaded.");return;
+  }
+  localStorage.setItem(OFFLINE_LAST_ACTIVE_KEY,meta.id);
+  window.currentMissionMeta=null;
+  showPlatformView("home");
+  if(navigator.onLine)void flushMissionSyncQueue().finally(updateHomeDraftCount);
+ }catch{alert("Unable to save on this device. Keep this trip open and check available storage.");}
+}
+async function resumeDraftById(id,button){
+ if(button?.disabled)return;
+ if(button)button.disabled=true;
+ const startView=activePlatformView;
+ try{
+  if(navigator.onLine)await reconcileCloudDrafts();
+  if(activePlatformView!==startView)return;
+  const drafts=getMissionDrafts(),index=drafts.findIndex(d=>d.id===id),d=drafts[index];
+  if(!d||d.server_delete_pending||d.completed||d.server_access_user_id&&d.server_access_user_id!==cloudSyncUser?.id){
+   showPlatformView("archive");return;
+  }
+  if(d.server_sync_state==="conflict"){
+   showPlatformView("archive");alert("A newer version needs review. Your device copy is preserved. Check the sync status in Flight Plans.");return;
+  }
+  await openDraftFlightPlan(index);
+ }finally{if(button)button.disabled=false;}
+}
 function initializeMenuLanding(){
  // Read persisted counts before first paint. localStorage is synchronous; this also
  // makes the menu correct even if a later optional UI initializer fails.
@@ -6028,8 +6131,12 @@ function startNewTrip(){
  const dep=cleanICAO($("homeDep").value),dest=cleanICAO($("homeDest").value),alt=cleanICAO($("homeAlt").value);
  const tripDate=$("homeTripDate")?.value||localISODate(new Date());
  const aircraft=$("homeAircraft").value||"N33AP";
+ setTripFuelLimits();
  const fob=Number($("homeFOB").value);
- const missionFuel=Number($("homeMissionFuel").value);
+ const missionFuel=$("homeMissionFuel").value.trim()===""?NaN:Number($("homeMissionFuel").value);
+ if(fob>Number($("homeFOB").max)||missionFuel>Number($("homeMissionFuel").max)){
+  alert("The selected aircraft’s fuel entry limit is "+Number($("homeFOB").max).toLocaleString()+" lb. Check fuel on board and trip burn.");return;
+ }
  if(!dep||!dest){
    alert("Enter departure and destination ICAO identifiers.");
    return;
