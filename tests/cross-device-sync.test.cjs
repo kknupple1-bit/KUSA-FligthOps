@@ -330,10 +330,18 @@ test('background saves never replace a newer visible tab or requeue a clean draf
  assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),false);
  assert.deepEqual(dev.drafts()[0],record);assert.equal(dev.run('getMissionSyncQueue().length'),0);
  assert.equal(JSON.parse(pending.get('kusaPendingDraft:tabs')).state.fob_lb,9000);
+ assert.match(c.$('draftSaveStatusBottom').textContent,/not saved/);
+ const messages=[];c.alert=text=>messages.push(text);c.missionReviewRequests=new Map();c.pendingTripDateChange=()=>false;
+ vm.runInContext(html.slice(html.indexOf('function canArchiveActiveTrip('),html.indexOf('async function completeMission(')),c);
+ assert.equal(dev.run('canArchiveActiveTrip(window.currentMissionMeta)'),false);
+ assert.match(messages.at(-1),/Check Flight Plans/);
  c.window.currentMissionMeta={id:'tabs',server_mission_id:'shared',server_revision:5};
  c.draftRecord=()=>({id:'tabs',state:structuredClone(record.state)});
+ assert.equal(dev.run('canArchiveActiveTrip(window.currentMissionMeta)'),true);
+ dev.run("setLocalDraftStatus('Saving draft…')");
  assert.equal(dev.run('saveCurrentDraft({onlyIfEdited:true})'),true);
  assert.equal(dev.run('getMissionSyncQueue().length'),0);
+ for(const id of ['draftSaveStatus','draftSaveStatusBottom','f9mDraftStatus'])assert.equal(c.$(id).textContent,'Saved on this device');
  c.original=record;c.changed=structuredClone(record);c.changed.state.fob_verified=false;
  assert.equal(dev.run('unchangedDraftInputs(original,changed)'),false,'a real change to FOB confirmation must be saved');
 });

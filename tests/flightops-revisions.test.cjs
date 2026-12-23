@@ -374,3 +374,17 @@ test('scope only the signed runway review, never the shared plan or mission-leve
  data.departure.metar.manual=true;
  check('departure_notam',false);
 });
+
+test('separate trips started in the same millisecond have independent sync identities',()=>{
+ const ids=new Set();
+ for(let device=0;device<2;device++){
+  const c=vm.createContext({crypto,Date:{now:()=>1797984000000}});
+  vm.runInContext(fn('newMissionId'),c);
+  for(let i=0;i<10;i++){
+   const id=c.newMissionId();
+   assert.match(id,/^M-[A-Z0-9-]+$/);
+   assert(id.length<=200&&!ids.has(id),'a new trip must not be treated as another trip’s upload retry');
+   ids.add(id);
+  }
+ }
+});

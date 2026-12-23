@@ -89,7 +89,8 @@ const root=path.resolve(__dirname,'..');
    }
    const stable=async p=>{await p.waitForFunction(()=>departureNotams.status==='CHECKED'&&currentNotams.status==='CHECKED'&&!!selectedRunwayObj('dep'));await p.waitForTimeout(950);await p.waitForLoadState('networkidle',{timeout:20000});};
    const state=p=>p.evaluate(()=>({dep:missionNotamReviewed('dep'),dest:missionNotamReviewed('dest'),obs:individualObstacleDisposition(),rwy:selectedRunwayObj('dep')?.runway_id,
-    fuel:document.querySelector(window.currentMissionMeta.aircraft==='F900B'?'#f9mFOBVerified':'#fobVerified').checked,sync:findLocalMissionRecord(window.currentMissionMeta.id)?.server_sync_state}));
+    fuel:document.querySelector(window.currentMissionMeta.aircraft==='F900B'?'#f9mFOBVerified':'#fobVerified').checked,sync:findLocalMissionRecord(window.currentMissionMeta.id)?.server_sync_state,
+    mid:window.currentMissionMeta.id,syncError:findLocalMissionRecord(window.currentMissionMeta.id)?.server_sync_error}));
    const inView=loc=>loc.evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1&&r.width>0&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));});
    const back=async p=>{await p.locator(mission+' .mission-told-float').tap();await p.locator(overall).waitFor();await p.waitForTimeout(480);};
    const warning=(p,re)=>p.locator(overall+' button').filter({hasText:re}).first();
@@ -104,6 +105,8 @@ const root=path.resolve(__dirname,'..');
     await p.locator('#homeAircraft').selectOption(f9?'F900B':'N33AP');
     for(const [id,value] of Object.entries({homeDep:dep,homeDest:dest,...(delayed?{homeAlt:'KACT'}:{}),homeFOB:f9?'12000':'9000',homeMissionFuel:'3000'}))await p.locator('#'+id).fill(value);
     await p.locator('#newtripView button[onclick="startNewTrip()"]').tap();await stable(p);
+    result.draftId=await p.evaluate(()=>window.currentMissionMeta.id);
+    if(results.some(r=>r!==result&&r.draftId===result.draftId))issue('two new trips share a draft ID');
     result.loadPulls=requests;
     if(requests>2)issue('extra lookups on start');
     if(delayed){
@@ -143,7 +146,11 @@ const root=path.resolve(__dirname,'..');
      const count=posts.length;
      step='save and close';
      const view=f9?'#f900bView':'#toldView';
-     await p.locator(view+' .trip-primary').tap();
+     if(i===12||i===16){
+      await p.locator('#opsTabBtn').tap();
+      const footer=p.locator(f9?'#f9MissionBottomActions':'#missionBottomActions');
+      await footer.getByRole('button',{name:'Save & close',exact:true}).tap();
+     }else await p.locator(view+' .trip-primary').tap();
      const resumeButton=p.locator('#resumeLastDraft');
      await resumeButton.waitFor();
      assert((await resumeButton.innerText()).includes(dep+' → '+dest));

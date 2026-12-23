@@ -2242,7 +2242,7 @@ The chart shows the <b>takeoff CG point</b>, the actual modeled <b>CG path as fu
 <div class="source-gate"><span class="small">Solver Boundary</span><b class="ok">SOURCE-GATED</b><span class="small">No extrapolation</span></div>
 </div><details class="canonical-advanced"><summary>Source verification detail</summary><div class="canonical-advanced-inner"><p class="small">Detailed development and digitization notes are retained in the source package and advanced performance detail rather than repeated in the operational mission flow.</p></div></details></div><div class="card" id="missionBottomActions" style="display:none;gap:10px;align-items:center;flex-wrap:wrap;position:relative">
 <button onclick="showPlatformView('told')" style="width:auto;min-width:180px" type="button">Open TOLD</button>
-<button onclick="completeAndArchiveFlightPlan()" style="width:auto;min-width:240px" type="button">Complete &amp; Archive Flight Plan</button>
+<button type="button" class="trip-primary" onclick="saveAndCloseTrip()" style="width:auto;min-width:180px">Save &amp; close</button>
 <span class="small" id="draftSaveStatusBottom">Draft auto-save active</span>
 </div></div>
 
@@ -3005,7 +3005,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <div class="source-gate"><span class="small">Takeoff Source</span><b class="ok">LOADED</b><span class="small">QRH1 + DTM9823</span></div>
 <div class="source-gate"><span class="small">Landing Source</span><b class="ok">LOADED</b><span class="small">QRH1 / approved temporary changes as applicable</span></div>
 <div class="source-gate"><span class="small">Solver Boundary</span><b class="ok">SOURCE-BOUNDED</b><span class="small">No extrapolation</span></div>
-</div><details class="canonical-advanced"><summary>Source verification detail</summary><div class="canonical-advanced-inner"><p class="small">Detailed chart-register and solver provenance remain available in the development package. Operational pages show the verification gate rather than the full digitization audit.</p></div></details></div><div class="card" id="f9MissionBottomActions"><button onclick="showPlatformView('told')" style="width:auto;min-width:180px" type="button">Open TOLD</button><button onclick="completeMission()" style="width:auto;min-width:240px" type="button">Complete &amp; Archive Flight Plan</button><span class="small">Draft auto-save active</span></div></div>
+</div><details class="canonical-advanced"><summary>Source verification detail</summary><div class="canonical-advanced-inner"><p class="small">Detailed chart-register and solver provenance remain available in the development package. Operational pages show the verification gate rather than the full digitization audit.</p></div></details></div><div class="card" id="f9MissionBottomActions"><button onclick="showPlatformView('told')" style="width:auto;min-width:180px" type="button">Open TOLD</button><button type="button" class="trip-primary" onclick="saveAndCloseTrip()" style="width:auto;min-width:180px">Save &amp; close</button><span class="small">Draft auto-save active</span></div></div>
 
 
 
@@ -3255,7 +3255,7 @@ Aircraft-prep and TOLD values mirror the active FlightOps calculation. Structura
 <div class="callout small">Cloud-synced drafts follow your authorized FlightOps user across devices. Unsynced offline changes remain on this device until synchronization; revision conflicts preserve the local copy for review.</div>
 <div class="archive-list" id="draftList" style="margin-top:14px"></div>
 <h3 style="margin-top:24px">Completed / Archived</h3>
-<div class="callout small">Selecting <b>Complete &amp; Archive Flight Plan</b> converts the active draft into a completed record.</div>
+<div class="callout small">Use <b>Save &amp; close</b> to return later. Use <b>Finish &amp; archive trip</b> on TOLD only when the trip is finished.</div>
 <div class="archive-bulkbar">
 <button onclick="selectAllFlightPlans()" type="button">Select All</button>
 <button onclick="clearFlightPlanSelection()" type="button">Clear Selection</button>
@@ -5188,7 +5188,9 @@ function showAppTab(tab){ showPlatformView(tab); } // backward compatibility
 
 
 function cleanICAO(v){return String(v||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4)}
-function newMissionId(){return "M-"+Date.now().toString(36).toUpperCase()}
+// The server treats a repeated client ID as a retry. A timestamp can be
+// identical on different devices starting unrelated trips at the same time.
+function newMissionId(){return "M-"+crypto.randomUUID().toUpperCase()}
 function localISODate(value=new Date()){
  if(typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
  const d=value instanceof Date?value:new Date(value);
@@ -5982,6 +5984,15 @@ function unchangedDraftInputs(a,b){
  };
  return snapshot(a)===snapshot(b);
 }
+function newerDraftInAnotherTab(meta,prior){
+ return !!(meta?.staleDraft||(prior?.server_mission_id&&meta?.server_mission_id&&
+   (prior.server_mission_id!==meta.server_mission_id||Number(prior.server_revision)>Number(meta.server_revision||0))));
+}
+function setLocalDraftStatus(text){
+ for(const id of ["draftSaveStatus","draftSaveStatusBottom","f9mDraftStatus"]){
+  const label=$(id);if(label)label.textContent=text;
+ }
+}
 function saveCurrentDraft(){
  const options=arguments[0]||{};
  if(window.currentMissionMeta){
@@ -5992,18 +6003,17 @@ function saveCurrentDraft(){
  clearTimeout(draftSaveTimer);draftSaveTimer=null;
  const arr=getMissionDrafts(),ix=arr.findIndex(x=>x.id===rec.id),prior=ix>=0?arr[ix]:null;
  const meta=window.currentMissionMeta;
- if(prior?.server_mission_id&&meta?.server_mission_id&&
-   (prior.server_mission_id!==meta.server_mission_id||Number(prior.server_revision)>Number(meta.server_revision||0))){
+ if(newerDraftInAnotherTab(meta,prior)){
    // The visible form belongs to an earlier revision in a second tab.
    // Never borrow a newer revision number to upload these stale fields.
    meta.staleDraft=true;meta.crewCheckFailed=true;
+   setLocalDraftStatus("Changes not saved • reopen from Flight Plans");
    try{sessionStorage.setItem("kusaPendingDraft:"+rec.id,JSON.stringify(rec));}catch{}
    updateCloudSyncStatus("NEWER DRAFT SAVED IN ANOTHER TAB • REOPEN FROM FLIGHT PLANS","warn");
    return false;
  }
  if(options.onlyIfEdited&&prior&&unchangedDraftInputs(prior,rec)){
-  const label=$("draftSaveStatus");
-  if(label?.textContent==="Saving draft…")label.textContent="Draft saved";
+  setLocalDraftStatus("Saved on this device");
   updateCloudSyncStatus();return true;
  }
  if(prior)["server_local_mission_id","server_aircraft_id","server_access_user_id","server_permissions","server_signoffs","server_mission_id","server_revision","server_owner_user_id","server_synced_at","server_sync_state","server_sync_error","server_current_revision"].forEach(k=>{if(prior[k]!=null&&rec[k]==null)rec[k]=prior[k]});
@@ -6015,14 +6025,14 @@ function saveCurrentDraft(){
  if(pkg?.data)saveOfflineMissionPackage(pkg.dep||rec.dep,pkg.dest||rec.dest,pkg.alt||rec.alt,pkg.data);
  updateOfflineReadiness();enqueueMissionSync(rec.id,"upsert");
  const txt=`Draft saved ${new Date(rec.updated_at).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}`;
- const e=$("draftSaveStatus");if(e)e.textContent=txt;const eb=$("draftSaveStatusBottom");if(eb)eb.textContent=txt;const f9=$("f9mDraftStatus");if(f9&&(window.currentMissionMeta?.aircraft==="F900B"))f9.textContent=txt;
+ setLocalDraftStatus(txt);
  updateCloudSyncStatus();persistRefreshContext();
  return true;
 }
 function scheduleDraftSave(){
  if(!window.currentMissionMeta||window.currentMissionMeta.completed)return;
   if(findLocalMissionRecord(window.currentMissionMeta.id)?.server_delete_pending||isMissionDeleted(window.currentMissionMeta))return;
- const e=$("draftSaveStatus");if(e)e.textContent="Saving draft…";const eb=$("draftSaveStatusBottom");if(eb)eb.textContent="Saving draft…";
+ setLocalDraftStatus("Saving draft…");
  clearTimeout(draftSaveTimer);
  const id=window.currentMissionMeta.id;
  draftSaveTimer=setTimeout(()=>{
@@ -6688,13 +6698,26 @@ function preserveServerSyncMetadata(rec){
  if(prior)["server_local_mission_id","server_aircraft_id","server_access_user_id","server_permissions","server_signoffs","server_mission_id","server_revision","server_owner_user_id","server_synced_at","server_sync_state","server_sync_error","server_current_revision"].forEach(k=>{if(prior[k]!=null&&rec[k]==null)rec[k]=prior[k]});
  return rec;
 }
+function canArchiveActiveTrip(meta){
+ if(!meta?.id||meta.completed||meta!==window.currentMissionMeta){alert("Open the current draft in Flight Plans before archiving.");return false;}
+ const prior=findLocalMissionRecord(meta.id);
+ if(newerDraftInAnotherTab(meta,prior)||prior?.server_sync_state==="conflict"||prior?.server_delete_pending||isMissionDeleted(prior||meta)){
+  alert("The saved trip changed. Check Flight Plans before archiving.");return false;
+ }
+ if([...missionReviewRequests.values()].some(r=>r.state==="saving")){alert("Wait for the review to finish saving before archiving.");return false;}
+ if(pendingTripDateChange()){alert("Apply or cancel the trip date edit before archiving.");return false;}
+ return true;
+}
 async function completeMission(){
+ const active=window.currentMissionMeta;
+ if(!canArchiveActiveTrip(active))return;
  const isF900B=window.currentMissionMeta?.aircraft==="F900B";
  const dep=isF900B?cleanICAO($("f9mDep")?.value):cleanICAO($("dep").value),dest=isF900B?cleanICAO($("f9mDest")?.value):cleanICAO($("dest").value);
  if(!dep||!dest){alert("Start a flight plan before archiving it.");return}
  if(isF900B){
    syncF900BMissionToTOLD();await refreshF900BMission();
    if(!f9UpdateOperationalGate()){const ok=confirm("Falcon 900B operational verification gate is NOT READY.\n\nThis includes W&B/CG, FOB verification, weather/runway, or NOTAM review.\n\nArchive the flight plan anyway?");if(!ok)return;}
+   if(!canArchiveActiveTrip(active))return;
    const rec=preserveServerSyncMetadata(buildF900BArchiveRecord()),arr=getMissionArchive(),ix=arr.findIndex(x=>x.id===rec.id);if(ix>=0)arr[ix]=rec;else arr.unshift(rec);
    saveMissionArchive(arr);enqueueMissionSync(rec.id,"archive");window.currentMissionMeta.completed=true;removeMissionDraft(window.currentMissionMeta.id);renderArchive();alert(navigator.onLine?"Falcon 900B flight plan saved locally and queued for cloud archive.":"Falcon 900B flight plan archived locally. Cloud archive will sync when network returns.");showPlatformView("archive");return;
  }
@@ -6705,6 +6728,7 @@ async function completeMission(){
    const ok=confirm("Flight plan has unresolved safety confirmations:\n\n• "+problems.join("\n• ")+"\n\nArchive the flight plan anyway?");
    if(!ok)return;
  }
+ if(!canArchiveActiveTrip(active))return;
  const rec=preserveServerSyncMetadata(buildArchiveRecord()),arr=getMissionArchive();
  const ix=arr.findIndex(x=>x.id===rec.id);
  if(ix>=0)arr[ix]=rec;else arr.unshift(rec);
