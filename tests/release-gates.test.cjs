@@ -27,14 +27,23 @@ test('blocks a missing reviewed installer even with fresh hashes',()=>fixture(di
   assert.throws(()=>verifyRelease(dir),/Reviewed ForeFlight installer is missing/);
 }));
 
-test('blocks removal of the required NMS deployment gate even with fresh hashes',()=>fixture(dir=>{
+for(const [label,key,value] of [
+  ['missing Published startup hook','prestart',undefined],
+  ['missing Preview startup hook','predev',undefined],
+  ['configuration-only Published startup hook','prestart','node scripts/verify-release.cjs && node scripts/check-nms-release.cjs'],
+  ['configuration-only Preview startup hook','predev','node scripts/verify-release.cjs && node scripts/check-nms-release.cjs'],
+  ['service test downgraded to configuration-only','release:services','node scripts/check-nms-release.cjs'],
+  ['integrity alias bypassed','release:verify','node -e "process.exit(0)"'],
+  ['unreviewed startup entrypoint','dev','node other.js']
+])test('blocks '+label+' even with fresh hashes',()=>fixture(dir=>{
   const pkgFile=path.join(dir,'package.json'),pkg=JSON.parse(fs.readFileSync(pkgFile));
-  pkg.scripts.prestart='node scripts/verify-release.cjs';fs.writeFileSync(pkgFile,JSON.stringify(pkg));
+  if(value===undefined)delete pkg.scripts[key];else pkg.scripts[key]=value;
+  fs.writeFileSync(pkgFile,JSON.stringify(pkg));
   const mf=path.join(dir,'RELEASE_MANIFEST.json'),manifest=JSON.parse(fs.readFileSync(mf));
   const bytes=fs.readFileSync(pkgFile),entry=manifest.files.find(f=>f.path==='package.json');
   entry.size_bytes=bytes.length;entry.sha256=crypto.createHash('sha256').update(bytes).digest('hex');
   fs.writeFileSync(mf,JSON.stringify(manifest));
-  assert.throws(()=>verifyRelease(dir),/NMS configuration gate is missing/);
+  assert.throws(()=>verifyRelease(dir),/NMS live startup gate is missing or altered/);
 }));
 test('blocks the original missing-dependency failure', () => fixture(dir => {
   assert.throws(() => verifyRelease(dir), /Cannot find module 'express'/);
