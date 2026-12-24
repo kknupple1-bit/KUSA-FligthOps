@@ -17,18 +17,22 @@ approved production endpoint URLs and GEOJSON response format. Do not use a
 whole-environment secret sync to repair NMS: database paths and unrelated settings
 must remain environment-specific.
 
-`npm start` now runs `release:service-config` through its required prestart hook
-and refuses missing/blank NMS credentials, substituted endpoints or unsupported
-response formats. The packaging verifier rejects removal of this hook. GoDaddy
-exposes secrets at runtime; the build remains a packaging check. This is a startup
-configuration guard, not proof of provider availability or valid credentials.
+Both `npm start` and `npm run dev` now run the same required prestart/predev
+hooks: `npm run release:verify && npm run release:services`. GoDaddy Preview
+has been observed launching via `npm run dev`, so both lifecycle entry points
+must be guarded. The packaging verifier rejects removal, substitution, and a
+configuration-only downgrade of either hook or the validated script aliases.
+The build remains a packaging check without runtime secrets.
 
-On the target deployment host, run `npm run release:services` with the runtime
-environment. It performs OAuth authentication and one actual KBPT NOTAM request,
+On each target startup the live service gate runs with the runtime environment. It performs OAuth authentication and one actual KBPT NOTAM request,
 accepts only a recognized GeoJSON collection, exits nonzero on failure and never
 logs credentials, access tokens or provider response bodies. Do not put credentials
 in command arguments, public files, source control or release evidence. Local/CI
 tests mock these requests and do not establish real FAA availability.
+A startup with an unavailable FAA provider fails closed rather than serving an
+unverified release. Monitor hosting startup logs and preserve the prior working
+release; do not bypass the gate if the provider is unavailable. A successful
+startup requires the actual `PASS FAA NMS live release check` log from that host.
 
 After deployment, verify `/api/notams/config`, `/api/notams?icao=KBPT` and the
 signed-in app's live-service status for that same environment. Record the build,
@@ -63,9 +67,9 @@ restore just the NMS configuration, verify it, then update that target's code.
 2. In GoDaddy, update Preview from the checked `main` commit. `npm run build`
    runs the release integrity/dependency/syntax checks. Full isolated-server and
    WebKit tests run in required GitHub CI: GoDaddy disallows the temporary server
-   port used by the smoke test during its build. `npm start` also runs the
-   lightweight `prestart` integrity/dependency check. It refuses to start
-   incomplete or altered packages.
+   port used by the smoke test during its build. Both `npm start` and `npm run dev` run the integrity/dependency and live FAA NMS
+   acceptance hooks. They refuse incomplete or altered packages, invalid NMS
+   configuration, or failed authenticated retrieval.
    Do not bypass these hooks or regenerate the manifest on the hosting server.
 3. Confirm the exact Preview commit, browser/server build agreement, both aircraft,
    login, existing draft reopening, weather/NOTAM status, and the affected device
