@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "prestart": "node scripts/verify-release.cjs && node scripts/check-nms-release.cjs",
+    "prestart": "npm run release:verify && npm run release:services",
     "build": "npm run release:verify",
     "release:manifest": "node scripts/release-manifest.cjs",
     "release:verify": "node scripts/verify-release.cjs",
@@ -30,7 +30,8 @@
     "release:services": "node scripts/check-nms-release.cjs --live",
     "release:test-nms": "node --test tests/nms-release-gate.test.cjs",
     "release:test-foreflight": "node --test tests/foreflight.test.cjs",
-    "release:test-invitation-mail": "node --test tests/invitation-mail.test.cjs tests/mission-email.test.cjs tests/mission-email-open.test.cjs"
+    "release:test-invitation-mail": "node --test tests/invitation-mail.test.cjs tests/mission-email.test.cjs tests/mission-email-open.test.cjs",
+    "predev": "npm run release:verify && npm run release:services"
   },
   "dependencies": {
     "express": "4.22.3",
