@@ -16,8 +16,15 @@ function verifyRelease(root = path.resolve(__dirname, '..')) {
   const pkg = JSON.parse(read('package.json'));
   if(!require('./foreflight-shortcut-installer.cjs').validateInstaller(JSON.parse(read('data/foreflight-shortcut-installer.json'))))
     throw new Error('Reviewed ForeFlight installer is missing');
-  if(pkg.scripts?.prestart!=='node scripts/verify-release.cjs && node scripts/check-nms-release.cjs')
-    throw new Error('Required deployment integrity/NMS configuration gate is missing');
+  const startupGate='npm run release:verify && npm run release:services';
+  // GoDaddy Preview can launch with npm run dev, whilst Published uses npm start.
+  // Both must reject missing release/provider acceptance; keep the service check
+  // itself pinned so changing an npm alias cannot silently bypass it.
+  if(pkg.scripts?.start!=='node server.js'||pkg.scripts?.dev!=='node server.js'||
+    pkg.scripts?.prestart!==startupGate||pkg.scripts?.predev!==startupGate||
+    pkg.scripts?.['release:verify']!=='node scripts/verify-release.cjs'||
+    pkg.scripts?.['release:services']!=='node scripts/check-nms-release.cjs --live')
+    throw new Error('Required deployment integrity/NMS live startup gate is missing or altered');
   const lock = JSON.parse(read('package-lock.json'));
   if (manifest.build !== pkg.version || lock.packages?.['']?.version !== pkg.version)
     throw new Error('Release/package/lockfile build mismatch');
